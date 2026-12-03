@@ -6,7 +6,7 @@ import type { ChunkKind, DiffChunk, DiffResult } from './diff/types';
 import { computeDiff, toParaInfos } from './diff/engine';
 import { DEFAULT_RULES, type IgnoreRules } from './diff/normalize';
 import { applyDiffHighlights, clearDiffHighlights } from './diff/highlight';
-import { acceptChunkRight, findInsertAnchor } from './diff/accept';
+import { acceptAllChunks, acceptChunkRight, findInsertAnchor } from './diff/accept';
 import { bindScrollSync, findScrollContainer, type ScrollSyncHandle } from './diff/scrollSync';
 import { buildParaIdMap, type ParaIdMap } from './docx/paraIds';
 import { isBodyBlockId, readParagraphFormats, type FormatMap } from './docx/format';
@@ -62,7 +62,7 @@ export function App() {
   const rightPaneRef = useRef<HTMLElement | null>(null);
   const syncRef = useRef<ScrollSyncHandle | null>(null);
   const debounceRef = useRef<number | null>(null);
-  const recomputeRef = useRef<() => void>(() => {});
+  const recomputeRef = useRef<(announceEmpty?: boolean) => void>(() => {});
   const keptLeftRef = useRef(keptLeft);
   keptLeftRef.current = keptLeft;
   const paraIdMapsRef = useRef<{ left: ParaIdMap; right: ParaIdMap }>({
@@ -84,7 +84,7 @@ export function App() {
     return diff.chunks.findIndex((chunk) => chunk.id === activeId);
   }, [diff, activeId]);
 
-  const recompute = useCallback(() => {
+  const recompute = useCallback((announceEmpty = true) => {
     if (!leftEditor || !rightEditor) {
       setDiff(null);
       paraIdMapsRef.current = { left: new Map(), right: new Map() };
@@ -120,7 +120,7 @@ export function App() {
       return nextChunk?.id ?? result.chunks[0]?.id ?? null;
     });
     setMessage((prev) =>
-      result.chunks.length === 0 && leftParas.length > 0 && rightParas.length > 0
+      announceEmpty && result.chunks.length === 0 && leftParas.length > 0 && rightParas.length > 0
         ? '两侧文档在当前忽略规则下没有差异'
         : prev,
     );
@@ -180,7 +180,7 @@ export function App() {
 
   const scheduleRecompute = useCallback(() => {
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    debounceRef.current = window.setTimeout(() => recomputeRef.current(), 350);
+    debounceRef.current = window.setTimeout(() => recomputeRef.current(false), 350);
   }, []);
 
   const goTo = useCallback(
@@ -261,7 +261,7 @@ export function App() {
           next.delete(activeChunk.id);
           return next;
         });
-        recompute();
+        recompute(false);
       }
     } catch (error) {
       setMessage(`操作失败：${error instanceof Error ? error.message : String(error)}`);
@@ -280,6 +280,34 @@ export function App() {
     setMessage(`已保留左版：${snippet(activeChunk.left?.text ?? activeChunk.right?.text)}`);
     step(1);
   }, [activeChunk, step]);
+
+  const handleAcceptAll = useCallback(() => {
+    if (!leftEditor || !diff || diff.chunks.length === 0) return;
+    setBusy(true);
+    try {
+      const outcome = acceptAllChunks(
+        leftEditor,
+        diff.chunks,
+        paraIdMapsRef.current.left,
+        keptLeft,
+      );
+      if (outcome.inserted > 0 || outcome.deleted > 0) {
+        formatMapsRef.current.left = null;
+      }
+      if (outcome.changed) recompute(false);
+      setMessage(outcome.message);
+    } catch (error) {
+      setMessage(`批量接受失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [leftEditor, diff, keptLeft, recompute]);
+
+  const handleKeepAll = useCallback(() => {
+    if (!diff || diff.chunks.length === 0) return;
+    setKeptLeft(new Set(diff.chunks.map((chunk) => chunk.id)));
+    setMessage(`已全部保留左版（${diff.chunks.length} 处差异）`);
+  }, [diff]);
 
   const openFile = useCallback(async (side: 'left' | 'right', file: File | null | undefined) => {
     if (!file) return;
@@ -453,10 +481,27 @@ export function App() {
           >
             接受右侧
           </button>
+          <button
+            onClick={handleAcceptAll}
+            disabled={!diff || diff.chunks.length === 0 || busy}
+            title="接受所有未保留的文本与结构差异；仅格式差异会跳过"
+          >
+            全部接受
+          </button>
           <button onClick={handleKeepLeft} disabled={!activeChunk || busy}>
             保留左版
           </button>
-          <button onClick={() => recomputeRef.current()} disabled={!leftEditor || !rightEditor}>
+          <button
+            onClick={handleKeepAll}
+            disabled={!diff || diff.chunks.length === 0 || busy}
+            title="把所有差异标记为保留左版"
+          >
+            全部保留
+          </button>
+          <button
+            onClick={() => recomputeRef.current(true)}
+            disabled={!leftEditor || !rightEditor}
+          >
             重新比对
           </button>
         </div>

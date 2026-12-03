@@ -18,6 +18,9 @@ const run = (overrides: Partial<RunFormat> = {}): RunFormat => ({
   strike: false,
   sizePt: null,
   font: null,
+  color: null,
+  highlight: null,
+  verticalAlign: null,
   ...overrides,
 });
 
@@ -26,7 +29,20 @@ const format = (
   text: string,
   runs: RunFormat[],
   styleId: string | null = null,
-): ParagraphFormat => ({ blockId, text, runs, styleId });
+): ParagraphFormat => ({
+  blockId,
+  text,
+  runs,
+  styleId,
+  alignment: null,
+  indentLeft: null,
+  indentRight: null,
+  firstLineIndent: null,
+  spacingBefore: null,
+  spacingAfter: null,
+  lineSpacing: null,
+  numbering: null,
+});
 
 const leftParas: ParaInfo[] = [
   para('l0', '本合同由甲乙双方于 2024 年 1 月 1 日签订。', 0),

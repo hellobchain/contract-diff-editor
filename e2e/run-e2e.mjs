@@ -190,6 +190,28 @@ try {
     check('仅格式差异拒绝自动接受', message.includes('暂不支持自动接受'), message);
   }
 
+  const batchBefore = await page.evaluate(() => window.__cd.diff.stats.total);
+  await page.getByRole('button', { name: '全部接受' }).click();
+  await page.waitForFunction(() => window.__cd?.diff?.stats.total === 0, null, {
+    timeout: 30_000,
+  });
+  await page.waitForTimeout(400);
+  const batchState = await page.evaluate(() => ({
+    stats: window.__cd.diff.stats,
+    message: document.querySelector('.status-message')?.textContent ?? '',
+  }));
+  check(
+    '批量接受清除文本与结构差异',
+    batchBefore > 0 && batchState.stats.total === 0,
+    `${batchBefore} -> ${batchState.stats.total}`,
+  );
+  check(
+    '批量接受报告跳过的格式差异',
+    batchState.message.includes('批量接受右侧') &&
+      batchState.message.includes('跳过 1 处仅格式差异'),
+    batchState.message,
+  );
+
   const downloadDir = mkdtempSync(path.join(tmpdir(), 'contract-diff-e2e-'));
   const downloadPromise = page.waitForEvent('download', { timeout: 30_000 });
   await page.getByRole('button', { name: '导出左文档' }).click();
@@ -286,6 +308,18 @@ try {
     );
     check('接受右侧把最终稿写回左文档', accepted);
   }
+
+  await page.getByRole('button', { name: '全部保留' }).click();
+  await page.waitForTimeout(400);
+  const keepAll = await page.evaluate(() => ({
+    chip: document.querySelector('.chip--kept')?.textContent ?? '',
+    message: document.querySelector('.status-message')?.textContent ?? '',
+  }));
+  check(
+    '批量保留左版标记剩余差异',
+    keepAll.chip.includes('已保留左版') && keepAll.message.includes('已全部保留'),
+    `${keepAll.chip} | ${keepAll.message}`,
+  );
 
   await inputs.nth(0).setInputFiles(REV_NEW_DOCX);
   await page.waitForFunction(

@@ -8,12 +8,23 @@ export interface RunFormat {
   strike: boolean;
   sizePt: number | null;
   font: string | null;
+  color: string | null;
+  highlight: string | null;
+  verticalAlign: string | null;
 }
 
 export interface ParagraphFormat {
   blockId: string;
   text: string;
   styleId: string | null;
+  alignment: string | null;
+  indentLeft: number | null;
+  indentRight: number | null;
+  firstLineIndent: number | null;
+  spacingBefore: number | null;
+  spacingAfter: number | null;
+  lineSpacing: string | null;
+  numbering: string | null;
   runs: RunFormat[];
 }
 
@@ -50,7 +61,8 @@ function child(node: OoxmlElement | null, localName: string): OoxmlElement | nul
   return elements(node).find((el) => el.localName === localName) ?? null;
 }
 
-function attr(node: OoxmlElement, localName: string): string | null {
+function attr(node: OoxmlElement | null, localName: string): string | null {
+  if (!node) return null;
   return node.attributes.find((a) => a.localName === localName)?.value ?? null;
 }
 
@@ -59,6 +71,15 @@ function onOff(parent: OoxmlElement | null, localName: string): boolean {
   if (!el) return false;
   const val = attr(el, 'val');
   return val !== '0' && val !== 'false' && val !== 'off';
+}
+
+function numberAttr(node: OoxmlElement | null, localName: string): number | null {
+  if (!node) return null;
+  const value = attr(node, localName);
+  if (value === null || value === '') return null;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return number === 0 ? null : number;
 }
 
 function collectText(node: OoxmlElement, out: string[]): void {
@@ -79,10 +100,19 @@ function readRunFormat(run: OoxmlElement): RunFormat {
   const szValue = sz ? Number(attr(sz, 'val')) : NaN;
   const fonts = rPr ? child(rPr, 'rFonts') : null;
   const font = fonts
-    ? attr(fonts, 'ascii') ?? attr(fonts, 'hAnsi') ?? attr(fonts, 'eastAsia')
+    ? attr(fonts, 'ascii') ??
+      attr(fonts, 'hAnsi') ??
+      attr(fonts, 'eastAsia') ??
+      attr(fonts, 'asciiTheme') ??
+      attr(fonts, 'hAnsiTheme') ??
+      attr(fonts, 'eastAsiaTheme')
     : null;
   const u = rPr ? child(rPr, 'u') : null;
   const uVal = u ? attr(u, 'val') : null;
+  const color = rPr ? child(rPr, 'color') : null;
+  const colorValue = color ? attr(color, 'val') ?? attr(color, 'themeColor') : null;
+  const highlight = rPr ? attr(child(rPr, 'highlight'), 'val') : null;
+  const vertical = rPr ? attr(child(rPr, 'vertAlign'), 'val') : null;
   return {
     bold: onOff(rPr, 'b'),
     italic: onOff(rPr, 'i'),
@@ -90,6 +120,44 @@ function readRunFormat(run: OoxmlElement): RunFormat {
     strike: onOff(rPr, 'strike') || onOff(rPr, 'dstrike'),
     sizePt: Number.isFinite(szValue) && szValue > 0 ? szValue / 2 : null,
     font: font || null,
+    color: colorValue || null,
+    highlight: highlight && highlight !== 'none' ? highlight : null,
+    verticalAlign: vertical && vertical !== 'baseline' ? vertical : null,
+  };
+}
+
+function readParagraphDetails(pPr: OoxmlElement | null): Pick<
+  ParagraphFormat,
+  | 'alignment'
+  | 'indentLeft'
+  | 'indentRight'
+  | 'firstLineIndent'
+  | 'spacingBefore'
+  | 'spacingAfter'
+  | 'lineSpacing'
+  | 'numbering'
+> {
+  const jc = pPr ? child(pPr, 'jc') : null;
+  const jcValue = jc ? attr(jc, 'val') : null;
+  const ind = pPr ? child(pPr, 'ind') : null;
+  const firstLine = numberAttr(ind, 'firstLine');
+  const hanging = numberAttr(ind, 'hanging');
+  const spacing = pPr ? child(pPr, 'spacing') : null;
+  const line = spacing ? attr(spacing, 'line') : null;
+  const lineRule = spacing ? attr(spacing, 'lineRule') : null;
+  const numPr = pPr ? child(pPr, 'numPr') : null;
+  const numId = numPr ? attr(child(numPr, 'numId'), 'val') : null;
+  const ilvl = numPr ? attr(child(numPr, 'ilvl'), 'val') : null;
+  const singleLine = line === '240' && (lineRule === null || lineRule === 'auto');
+  return {
+    alignment: jcValue && jcValue !== 'left' ? jcValue : null,
+    indentLeft: numberAttr(ind, 'left') ?? numberAttr(ind, 'start'),
+    indentRight: numberAttr(ind, 'right') ?? numberAttr(ind, 'end'),
+    firstLineIndent: firstLine ?? (hanging !== null ? -hanging : null),
+    spacingBefore: numberAttr(spacing, 'before'),
+    spacingAfter: numberAttr(spacing, 'after'),
+    lineSpacing: line && !singleLine ? `${line}/${lineRule ?? 'auto'}` : null,
+    numbering: numId && numId !== '0' ? `${numId}/${ilvl ?? '0'}` : null,
   };
 }
 
@@ -143,6 +211,7 @@ export function readParagraphFormats(bytes: ArrayBuffer | Uint8Array): FormatMap
       blockId,
       text: runs.map((run) => run.text).join(''),
       styleId: pStyle ? attr(pStyle, 'val') : null,
+      ...readParagraphDetails(pPr),
       runs: runs.map((run) => run.format),
     });
   };
@@ -181,12 +250,26 @@ function runKey(run: RunFormat): string {
     run.strike ? 'S' : '',
     run.sizePt ?? '',
     run.font ?? '',
+    run.color ?? '',
+    run.highlight ?? '',
+    run.verticalAlign ?? '',
   ].join('|');
 }
 
 export function formatKey(format: ParagraphFormat): string {
+  const paragraphKey = [
+    format.styleId ?? '',
+    format.alignment ?? '',
+    format.indentLeft ?? '',
+    format.indentRight ?? '',
+    format.firstLineIndent ?? '',
+    format.spacingBefore ?? '',
+    format.spacingAfter ?? '',
+    format.lineSpacing ?? '',
+    format.numbering ?? '',
+  ].join('|');
   const runKeys = new Set(format.runs.map(runKey));
-  return `${format.styleId ?? ''}::${[...runKeys].sort().join(';')}`;
+  return `${paragraphKey}::${[...runKeys].sort().join(';')}`;
 }
 
 export function paragraphFormatsEqual(left: ParagraphFormat, right: ParagraphFormat): boolean {
@@ -212,6 +295,9 @@ const ASPECTS: { label: string; value: (run: RunFormat) => string }[] = [
   { label: '删除线', value: (run) => String(run.strike) },
   { label: '字号', value: (run) => String(run.sizePt ?? '') },
   { label: '字体', value: (run) => run.font ?? '' },
+  { label: '颜色', value: (run) => run.color ?? '' },
+  { label: '高亮', value: (run) => run.highlight ?? '' },
+  { label: '上下标', value: (run) => run.verticalAlign ?? '' },
 ];
 
 export function compareParagraphFormat(
@@ -221,6 +307,22 @@ export function compareParagraphFormat(
   if (paragraphFormatsEqual(left, right)) return null;
   const aspects: string[] = [];
   if (left.styleId !== right.styleId) aspects.push('段落样式');
+  if (left.alignment !== right.alignment) aspects.push('对齐方式');
+  if (
+    left.indentLeft !== right.indentLeft ||
+    left.indentRight !== right.indentRight ||
+    left.firstLineIndent !== right.firstLineIndent
+  ) {
+    aspects.push('缩进');
+  }
+  if (left.lineSpacing !== right.lineSpacing) aspects.push('行距');
+  if (
+    left.spacingBefore !== right.spacingBefore ||
+    left.spacingAfter !== right.spacingAfter
+  ) {
+    aspects.push('段间距');
+  }
+  if (left.numbering !== right.numbering) aspects.push('编号');
   for (const aspect of ASPECTS) {
     if (!setsEqual(distinct(left.runs, aspect.value), distinct(right.runs, aspect.value))) {
       aspects.push(aspect.label);
