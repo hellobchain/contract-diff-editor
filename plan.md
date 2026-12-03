@@ -244,3 +244,19 @@
 ### 9.3 暂不计划（沿用第一版边界）
 
 PDF / `.doc`、协同编辑、AI 语义比对、三向对比、外部比对 API；Pro License 仅在明确需要 Word 原生修订痕迹时再评估。
+
+## 十、Vue 3 迁移（dev-vue3 分支）
+
+**状态**：代码迁移完成并通过全部验证，待在 `dev-vue3` 分支上评审后合并回 `master`。
+
+| 项目 | 决策与结果 |
+|---|---|
+| 适配器 | 官方 `@docx-editor.dev/vue@2.42.1`（`DocxEditor.Root/Viewport/Content` + `useDocxEditor`），与 core 版本对齐 |
+| 入口 | `main.ts` 创建 Vue 应用；`App.vue` 用 Composition API 复刻原 React 逻辑（状态、导航、接受/保留、导出、i18n、移动端） |
+| 编辑器窗格 | `PaneEditor.vue` 动态 `import()` 保持懒加载；`EditorBridge.vue` 仅上抛非空实例（卸载不置空，由 `openFile` 显式重置，避免钥匙切换时的竞态） |
+| 类型检查 | `vue-tsc` 不支持 TypeScript 7，分支固定 TypeScript 5.9；`npm run build/typecheck` 改用 `vue-tsc --noEmit` |
+| 首屏 | 初始 JS 约 127 KB（gzip 约 48 KB），`docx-editor` 约 5.9 MB 仍为异步 chunk |
+| 验证 | vue-tsc 通过；65 项单测通过；开发模式 E2E 33/33、大文档 7/7；`VITE_E2E=1` 生产构建 + preview 下 E2E 33/33 |
+| 已知差异 | 调试钩子 `__cd` 仅在 DEV 或 `VITE_E2E=1` 构建开启；React 依赖与 `@docx-editor.dev/react` 已移除 |
+
+**回滚方式**：`master` 分支保持 React 实现不变；`dev-vue3` 验证不通过时直接切换回 `master` 即可。

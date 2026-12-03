@@ -1,0 +1,658 @@
+<script setup lang="ts">
+import {
+  computed,
+  onMounted,
+  onUnmounted,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+  watchEffect,
+  type Component,
+} from 'vue';
+import type { DocxEditorInstance } from '@docx-editor.dev/core';
+import type { ChunkKind, DiffChunk, DiffResult } from './diff/types';
+import { computeDiff, toParaInfos } from './diff/engine';
+import { DEFAULT_RULES, type IgnoreRules } from './diff/normalize';
+import { acceptAllChunks, acceptChunkRight, findInsertAnchor } from './diff/accept';
+import { bindScrollSync, findScrollContainer, type ScrollSyncHandle } from './diff/scrollSync';
+import { isBodyBlockId } from './docx/body';
+import type { FormatMap } from './docx/formatCompare';
+import { buildParaIdMap, type ParaIdMap } from './docx/paraIds';
+import type { ReviewMeta } from './docx/review';
+import { LANGS, setLang, t, type I18nKey } from './i18n';
+import { useLang } from './i18nVue';
+
+const PaneEditor = shallowRef<Component | null>(null);
+
+onMounted(() => {
+  void import('./components/PaneEditor.vue').then((module) => {
+    PaneEditor.value = module.default;
+  });
+});
+
+const KIND_KEY: Record<ChunkKind, I18nKey> = {
+  modified: 'kind.modified',
+  added: 'kind.added',
+  deleted: 'kind.deleted',
+};
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+function snippet(text: string | undefined): string {
+  if (!text) return t('detail.empty');
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length === 0) return t('detail.empty');
+  return flat.length > 90 ? `${flat.slice(0, 90)}…` : flat;
+}
+
+function nearestRightBlockId(chunks: readonly DiffChunk[], index: number): string | null {
+  for (let i = index; i >= 0; i -= 1) {
+    if (chunks[i].right) return chunks[i].right!.blockId;
+  }
+  for (let i = index + 1; i < chunks.length; i += 1) {
+    if (chunks[i].right) return chunks[i].right!.blockId;
+  }
+  return null;
+}
+
+const lang = useLang();
+const leftBytes = shallowRef<ArrayBuffer | null>(null);
+const rightBytes = shallowRef<ArrayBuffer | null>(null);
+const leftName = ref<string | null>(null);
+const rightName = ref<string | null>(null);
+const docKeys = reactive({ left: 0, right: 0 });
+const leftEditor = shallowRef<DocxEditorInstance | null>(null);
+const rightEditor = shallowRef<DocxEditorInstance | null>(null);
+const rules = reactive<IgnoreRules>({ ...DEFAULT_RULES });
+const companyText = ref('');
+const diff = shallowRef<DiffResult | null>(null);
+const activeId = ref<string | null>(null);
+const keptLeft = shallowRef<Set<string>>(new Set());
+const message = ref(t('msg.initial'));
+const busy = ref(false);
+const paragraphCounts = reactive({ left: 0, right: 0 });
+const syncEnabled = ref(false);
+const activePane = ref<'left' | 'right'>('left');
+const reviewMeta = reactive<{ left: ReviewMeta | null; right: ReviewMeta | null }>({
+  left: null,
+  right: null,
+});
+
+const leftPaneEl = ref<HTMLElement | null>(null);
+const rightPaneEl = ref<HTMLElement | null>(null);
+let syncHandle: ScrollSyncHandle | null = null;
+let debounceTimer: number | null = null;
+const paraIdMaps: { left: ParaIdMap; right: ParaIdMap } = { left: new Map(), right: new Map() };
+const formatMaps: { left: FormatMap | null; right: FormatMap | null } = { left: null, right: null };
+
+const activeChunk = computed<DiffChunk | null>(() => {
+  const result = diff.value;
+  const id = activeId.value;
+  if (!result || !id) return null;
+  return result.chunks.find((chunk) => chunk.id === id) ?? null;
+});
+
+const activeIndex = computed(() => {
+  const result = diff.value;
+  const id = activeId.value;
+  if (!result || !id) return -1;
+  return result.chunks.findIndex((chunk) => chunk.id === id);
+});
+
+const stats = computed(() => diff.value?.stats);
+
+const activeLabel = computed(() => {
+  const chunk = activeChunk.value;
+  if (!chunk) return null;
+  return (
+    t(KIND_KEY[chunk.kind]) +
+    (chunk.sensitiveOnly ? ` · ${t('detail.sensitive')}` : '') +
+    (chunk.formatChanged ? ` · ${t('detail.formatTag')}` : '')
+  );
+});
+
+function recompute(announceEmpty = true): void {
+  const left = leftEditor.value;
+  const right = rightEditor.value;
+  if (!left || !right) {
+    diff.value = null;
+    paraIdMaps.left = new Map();
+    paraIdMaps.right = new Map();
+    return;
+  }
+  const leftParas = toParaInfos(
+    left.getParagraphs().filter((para) => isBodyBlockId(para.blockId)),
+  );
+  const rightParas = toParaInfos(
+    right.getParagraphs().filter((para) => isBodyBlockId(para.blockId)),
+  );
+  paragraphCounts.left = leftParas.length;
+  paragraphCounts.right = rightParas.length;
+  paraIdMaps.left = buildParaIdMap(left, leftParas);
+  paraIdMaps.right = buildParaIdMap(right, rightParas);
+  const result = computeDiff(
+    leftParas,
+    rightParas,
+    rules,
+    formatMaps.left && formatMaps.right
+      ? { left: formatMaps.left, right: formatMaps.right }
+      : undefined,
+  );
+  diff.value = result;
+  const alive = new Set(result.chunks.map((chunk) => chunk.id));
+  const nextKept = new Set([...keptLeft.value].filter((id) => alive.has(id)));
+  if (nextKept.size !== keptLeft.value.size) keptLeft.value = nextKept;
+  const currentId = activeId.value;
+  if (currentId && result.chunks.some((chunk) => chunk.id === currentId)) {
+    // keep the active chunk
+  } else {
+    const nextChunk = result.chunks.find((chunk) => !keptLeft.value.has(chunk.id));
+    activeId.value = nextChunk?.id ?? result.chunks[0]?.id ?? null;
+  }
+  if (announceEmpty && result.chunks.length === 0 && leftParas.length > 0 && rightParas.length > 0) {
+    message.value = t('msg.noDiff');
+  }
+}
+
+watch(
+  () => lang.value,
+  () => {
+    document.documentElement.lang = lang.value === 'zh' ? 'zh-CN' : 'en';
+    document.title = t('app.title');
+  },
+  { immediate: true },
+);
+
+watch(
+  () => lang.value,
+  () => {
+    message.value = t('msg.langSwitched');
+  },
+);
+
+watch([leftEditor, rightEditor, lang, () => ({ ...rules })], () => recompute(), {
+  immediate: true,
+});
+
+watch([diff, activeId, leftEditor, rightEditor], (_values, _oldValues, onCleanup) => {
+  const left = leftEditor.value;
+  const right = rightEditor.value;
+  if (!left || !right) return;
+  let cancelled = false;
+  onCleanup(() => {
+    cancelled = true;
+  });
+  void import('./diff/highlight')
+    .then(({ applyDiffHighlights, clearDiffHighlights }) => {
+      if (cancelled) return;
+      try {
+        if (!diff.value) {
+          clearDiffHighlights(left);
+          clearDiffHighlights(right);
+        } else {
+          applyDiffHighlights(left, right, diff.value, activeId.value);
+        }
+      } catch (error) {
+        message.value = error instanceof Error ? error.message : String(error);
+      }
+    })
+    .catch(() => {
+      // Highlighting is best-effort; a failed chunk load leaves the panes usable.
+    });
+});
+
+watch([leftEditor, rightEditor, leftPaneEl, rightPaneEl], (_values, _oldValues, onCleanup) => {
+  const left = leftEditor.value;
+  const right = rightEditor.value;
+  if (!left || !right) return;
+  const leftEl = findScrollContainer(leftPaneEl.value);
+  const rightEl = findScrollContainer(rightPaneEl.value);
+  if (!leftEl || !rightEl) return;
+  const handle = bindScrollSync(leftEl, rightEl);
+  syncHandle = handle;
+  syncEnabled.value = true;
+  onCleanup(() => {
+    handle.dispose();
+    if (syncHandle === handle) syncHandle = null;
+    syncEnabled.value = false;
+  });
+});
+
+onUnmounted(() => {
+  if (debounceTimer) window.clearTimeout(debounceTimer);
+});
+
+if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') {
+  watchEffect(() => {
+    (window as unknown as { __cd?: unknown }).__cd = {
+      left: leftEditor.value,
+      right: rightEditor.value,
+      paraIds: paraIdMaps,
+      diff: diff.value,
+    };
+  });
+}
+
+function scheduleRecompute(): void {
+  if (debounceTimer) window.clearTimeout(debounceTimer);
+  debounceTimer = window.setTimeout(() => recompute(false), 350);
+}
+
+function goTo(index: number): void {
+  const result = diff.value;
+  if (!result || result.chunks.length === 0) return;
+  const count = result.chunks.length;
+  const target = ((index % count) + count) % count;
+  const chunk = result.chunks[target];
+  activeId.value = chunk.id;
+  syncHandle?.disable();
+  const leftBlockId = chunk.left
+    ? chunk.left.blockId
+    : (() => {
+        const anchor = findInsertAnchor(result.chunks, target);
+        return anchor.afterBlockId ?? anchor.beforeBlockId;
+      })();
+  const leftParaId = leftBlockId ? paraIdMaps.left.get(leftBlockId) ?? null : null;
+  if (leftParaId && leftEditor.value) {
+    leftEditor.value.scrollToAnchor({ paraId: leftParaId }, { block: 'start', behavior: 'smooth' });
+  }
+  const rightBlockId = chunk.right?.blockId ?? nearestRightBlockId(result.chunks, target);
+  const rightParaId = rightBlockId ? paraIdMaps.right.get(rightBlockId) ?? null : null;
+  if (rightParaId && rightEditor.value) {
+    rightEditor.value.scrollToAnchor(
+      { paraId: rightParaId },
+      { block: 'start', behavior: 'smooth' },
+    );
+  }
+  window.setTimeout(() => syncHandle?.enable(), 500);
+}
+
+function step(direction: 1 | -1): void {
+  const result = diff.value;
+  if (!result || result.chunks.length === 0) return;
+  const start =
+    activeIndex.value >= 0 ? activeIndex.value : direction > 0 ? -1 : result.chunks.length;
+  for (let offset = 1; offset <= result.chunks.length; offset += 1) {
+    const index =
+      (((start + direction * offset) % result.chunks.length) + result.chunks.length) %
+      result.chunks.length;
+    if (!keptLeft.value.has(result.chunks[index].id)) {
+      goTo(index);
+      return;
+    }
+  }
+}
+
+async function handleAcceptRight(): Promise<void> {
+  const left = leftEditor.value;
+  const result = diff.value;
+  const chunk = activeChunk.value;
+  if (!left || !result || !chunk || activeIndex.value < 0) return;
+  if (chunk.formatChanged && chunk.edits.length === 0) {
+    message.value = t('msg.formatOnly');
+    return;
+  }
+  busy.value = true;
+  try {
+    const outcome = await acceptChunkRight(
+      left,
+      chunk,
+      result.chunks,
+      activeIndex.value,
+      paraIdMaps.left,
+    );
+    message.value = outcome.ok ? outcome.message : t('msg.acceptFailed', { error: outcome.message });
+    if (outcome.ok) {
+      if (chunk.kind !== 'modified') formatMaps.left = null;
+      if (keptLeft.value.has(chunk.id)) {
+        const next = new Set(keptLeft.value);
+        next.delete(chunk.id);
+        keptLeft.value = next;
+      }
+      recompute(false);
+    }
+  } catch (error) {
+    message.value = t('msg.acceptFailed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  } finally {
+    busy.value = false;
+  }
+}
+
+function handleKeepLeft(): void {
+  const chunk = activeChunk.value;
+  if (!chunk) return;
+  const next = new Set(keptLeft.value);
+  next.add(chunk.id);
+  keptLeft.value = next;
+  message.value = t('msg.kept', {
+    snippet: snippet(chunk.left?.text ?? chunk.right?.text),
+  });
+  step(1);
+}
+
+async function handleAcceptAll(): Promise<void> {
+  const left = leftEditor.value;
+  const result = diff.value;
+  if (!left || !result || result.chunks.length === 0) return;
+  busy.value = true;
+  try {
+    const outcome = await acceptAllChunks(left, result.chunks, paraIdMaps.left, keptLeft.value);
+    if (outcome.inserted > 0 || outcome.deleted > 0) formatMaps.left = null;
+    if (outcome.changed) recompute(false);
+    message.value = outcome.message;
+  } catch (error) {
+    message.value = t('msg.batchFailed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  } finally {
+    busy.value = false;
+  }
+}
+
+function handleKeepAll(): void {
+  const result = diff.value;
+  if (!result || result.chunks.length === 0) return;
+  keptLeft.value = new Set(result.chunks.map((chunk) => chunk.id));
+  message.value = t('msg.keptAll', { count: result.chunks.length });
+}
+
+async function openFile(side: 'left' | 'right', file: File | null | undefined): Promise<void> {
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.docx')) {
+    message.value = t('msg.onlyDocx');
+    return;
+  }
+  try {
+    const bytes = await file.arrayBuffer();
+    const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
+      import('./docx/review'),
+      import('./docx/format'),
+    ]);
+    const meta = inspectReview(bytes);
+    const hasRevisions = meta.revisions > 0;
+    const formats = hasRevisions ? null : readParagraphFormats(bytes);
+    if (side === 'left') {
+      leftBytes.value = bytes;
+      leftName.value = file.name;
+      leftEditor.value = null;
+      docKeys.left += 1;
+      formatMaps.left = formats;
+      reviewMeta.left = meta;
+    } else {
+      rightBytes.value = bytes;
+      rightName.value = file.name;
+      rightEditor.value = null;
+      docKeys.right += 1;
+      formatMaps.right = formats;
+      reviewMeta.right = meta;
+    }
+    diff.value = null;
+    activeId.value = null;
+    keptLeft.value = new Set();
+    message.value = t('msg.loaded', {
+      side: t(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+      name: file.name,
+      note: hasRevisions ? t('msg.revisionNote') : '',
+    });
+  } catch (error) {
+    message.value = t('msg.readFailed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+async function handleExport(): Promise<void> {
+  const left = leftEditor.value;
+  if (!left) {
+    message.value = t('msg.needLeft');
+    return;
+  }
+  busy.value = true;
+  try {
+    const saved = await left.save();
+    const { inspectReview, stripRevisions } = await import('./docx/review');
+    const cleaned = stripRevisions(saved);
+    const bytes = cleaned.bytes;
+    const blob = new Blob([bytes.slice().buffer], { type: DOCX_MIME });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = leftName.value
+      ? `${leftName.value.replace(/\.docx$/i, '')}-${t('export.suffix')}.docx`
+      : `${t('export.defaultName')}.docx`;
+    link.click();
+    URL.revokeObjectURL(url);
+    const meta = inspectReview(bytes);
+    reviewMeta.left = meta;
+    const notes: string[] = [];
+    notes.push(
+      cleaned.removed > 0
+        ? t('note.revisionsAccepted', { count: cleaned.removed })
+        : t('note.noRevisions'),
+    );
+    if (cleaned.structural > 0) notes.push(t('note.structural', { count: cleaned.structural }));
+    if (cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
+    if (meta.revisions > 0) notes.push(t('note.remaining', { count: meta.revisions }));
+    if (meta.comments > 0) notes.push(t('note.comments', { count: meta.comments }));
+    message.value = t('msg.exported', { notes: notes.join(t('note.sep')) });
+  } catch (error) {
+    message.value = t('msg.exportFailed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  } finally {
+    busy.value = false;
+  }
+}
+
+function onFileInput(side: 'left' | 'right', event: Event): void {
+  const input = event.target as HTMLInputElement;
+  void openFile(side, input.files?.[0]);
+  input.value = '';
+}
+
+function onCompanyInput(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  companyText.value = input.value;
+  rules.companyKeywords = input.value
+    .split(/[,，;；\s]+/)
+    .map((word) => word.trim())
+    .filter(Boolean);
+}
+</script>
+
+<template>
+  <div class="app">
+    <header class="app-header">
+      <div class="brand">
+        <h1>{{ t('app.title') }}</h1>
+        <p>{{ t('app.subtitle') }}</p>
+      </div>
+      <div class="file-bar">
+        <label class="file-button">
+          {{ t('file.openLeft') }}
+          <input type="file" accept=".docx" @change="onFileInput('left', $event)" />
+        </label>
+        <label class="file-button">
+          {{ t('file.openRight') }}
+          <input type="file" accept=".docx" @change="onFileInput('right', $event)" />
+        </label>
+        <button class="primary" :disabled="!leftEditor || busy" @click="handleExport()">
+          {{ t('file.exportLeft') }}
+        </button>
+        <div class="lang-switch" role="group" :aria-label="t('app.langTitle')">
+          <button
+            v-for="code in LANGS"
+            :key="code"
+            :class="lang === code ? 'lang-btn lang-btn--active' : 'lang-btn'"
+            :aria-pressed="lang === code"
+            :title="t('app.langTitle')"
+            @click="setLang(code)"
+          >
+            {{ code === 'zh' ? '中文' : 'EN' }}
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="stats">
+        <span class="chip chip--modified">
+          {{ t('stats.modified', { count: stats?.modified ?? 0 }) }}
+        </span>
+        <span class="chip chip--added">{{ t('stats.added', { count: stats?.added ?? 0 }) }}</span>
+        <span class="chip chip--deleted">
+          {{ t('stats.deleted', { count: stats?.deleted ?? 0 }) }}
+        </span>
+        <span class="chip chip--format">
+          {{ t('stats.formatted', { count: stats?.formatted ?? 0 }) }}
+        </span>
+        <span class="chip">{{ t('stats.total', { count: stats?.total ?? 0 }) }}</span>
+        <span class="chip chip--muted">{{ t('stats.groups', { count: stats?.groups ?? 0 }) }}</span>
+        <span v-if="keptLeft.size > 0" class="chip chip--kept">
+          {{ t('stats.kept', { count: keptLeft.size }) }}
+        </span>
+      </div>
+
+      <div class="nav-group">
+        <button :disabled="!diff || diff.chunks.length === 0" @click="step(-1)">
+          {{ t('nav.prev') }}
+        </button>
+        <span class="nav-count">
+          {{ diff && activeIndex >= 0 ? `${activeIndex + 1} / ${diff.chunks.length}` : t('nav.placeholder') }}
+        </span>
+        <button :disabled="!diff || diff.chunks.length === 0" @click="step(1)">
+          {{ t('nav.next') }}
+        </button>
+      </div>
+
+      <div class="action-group">
+        <button class="primary" :disabled="!activeChunk || busy" @click="handleAcceptRight()">
+          {{ t('action.accept') }}
+        </button>
+        <button
+          :disabled="!diff || diff.chunks.length === 0 || busy"
+          :title="t('action.acceptAllTitle')"
+          @click="handleAcceptAll()"
+        >
+          {{ t('action.acceptAll') }}
+        </button>
+        <button :disabled="!activeChunk || busy" @click="handleKeepLeft">
+          {{ t('action.keep') }}
+        </button>
+        <button
+          :disabled="!diff || diff.chunks.length === 0 || busy"
+          :title="t('action.keepAllTitle')"
+          @click="handleKeepAll"
+        >
+          {{ t('action.keepAll') }}
+        </button>
+        <button :disabled="!leftEditor || !rightEditor" @click="recompute(true)">
+          {{ t('action.recompute') }}
+        </button>
+      </div>
+
+      <div class="rules">
+        <label>
+          <input type="checkbox" v-model="rules.whitespace" />
+          {{ t('rules.whitespace') }}
+        </label>
+        <label>
+          <input type="checkbox" v-model="rules.fullwidth" />
+          {{ t('rules.fullwidth') }}
+        </label>
+        <label>
+          <input type="checkbox" v-model="rules.dates" />
+          {{ t('rules.dates') }}
+        </label>
+        <label>
+          <input type="checkbox" v-model="rules.companyNames" />
+          {{ t('rules.companyNames') }}
+        </label>
+        <input
+          class="company-input"
+          :placeholder="t('rules.companyPlaceholder')"
+          :value="companyText"
+          @input="onCompanyInput"
+        />
+      </div>
+    </div>
+
+    <div v-if="activeChunk" :class="`detail-bar detail-bar--${activeChunk.kind}`">
+      <span class="detail-kind">{{ activeLabel }}</span>
+      <div class="detail-texts">
+        <span v-if="activeChunk.left" class="detail-left">
+          <em>{{ t('detail.left') }}</em> {{ snippet(activeChunk.left.text) }}
+        </span>
+        <span v-if="activeChunk.right" class="detail-right">
+          <em>{{ t('detail.right') }}</em> {{ snippet(activeChunk.right.text) }}
+        </span>
+        <span v-if="activeChunk.formatChanged" class="detail-format">
+          {{ t('detail.formatWith', { summary: activeChunk.formatSummary || t('detail.formatFallback') }) }}
+        </span>
+      </div>
+    </div>
+
+    <div class="mobile-pane-tabs" role="group" :aria-label="t('mobile.tabsTitle')">
+      <button
+        :class="activePane === 'left' ? 'active' : ''"
+        :aria-pressed="activePane === 'left'"
+        @click="activePane = 'left'"
+      >
+        {{ t('mobile.left') }}
+      </button>
+      <button
+        :class="activePane === 'right' ? 'active' : ''"
+        :aria-pressed="activePane === 'right'"
+        @click="activePane = 'right'"
+      >
+        {{ t('mobile.right') }}
+      </button>
+    </div>
+
+    <main :class="`panes panes--mobile-${activePane}`">
+      <div v-if="!PaneEditor" class="panes-fallback">{{ t('pane.editorLoading') }}</div>
+      <template v-else>
+        <component
+          :is="PaneEditor"
+          side="left"
+          :title="t('pane.leftTitle')"
+          :hint="t('pane.leftHint')"
+          :file-name="leftName"
+          :bytes="leftBytes"
+          :document-key="docKeys.left"
+          :review-meta="reviewMeta.left"
+          @instance="leftEditor = $event"
+          @changed="scheduleRecompute"
+          @pane-el="leftPaneEl = $event"
+        />
+        <component
+          :is="PaneEditor"
+          side="right"
+          :title="t('pane.rightTitle')"
+          :hint="t('pane.rightHint')"
+          :file-name="rightName"
+          :bytes="rightBytes"
+          :document-key="docKeys.right"
+          :review-meta="reviewMeta.right"
+          @instance="rightEditor = $event"
+          @changed="scheduleRecompute"
+          @pane-el="rightPaneEl = $event"
+        />
+      </template>
+    </main>
+
+    <footer class="status-bar">
+      <span class="status-message">{{ message }}</span>
+      <span class="status-meta">
+        {{ t('status.paragraphs', {
+          left: paragraphCounts.left,
+          right: paragraphCounts.right,
+          state: syncEnabled ? t('status.syncOn') : t('status.syncOff'),
+        }) }}
+      </span>
+    </footer>
+  </div>
+</template>

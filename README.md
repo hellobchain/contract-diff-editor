@@ -19,8 +19,9 @@
 
 ## 技术栈
 
-- React 18 + TypeScript + Vite
-- [`@docx-editor.dev/react` / `@docx-editor.dev/core`](https://www.docx-editor.dev/) v2：DOCX 解析、渲染、编辑、保存
+- Vue 3（Composition API + `<script setup>`）+ TypeScript + Vite
+- [`@docx-editor.dev/vue` / `@docx-editor.dev/core`](https://www.docx-editor.dev/) v2：DOCX 解析、渲染、编辑、保存
+- 类型检查使用 `vue-tsc`；因 `vue-tsc` 尚未支持 TypeScript 7，本分支固定 TypeScript 5.9
 - 自研 diff 引擎（`src/diff/`）：条款切分、节/段配对、词级 diff、忽略规则、接受/拒绝编排
 - 格式读取（`src/docx/format.ts`）：通过 `@docx-editor.dev/core/store` 的
   `openHeadlessDocument` 解析 OOXML，按 `blockId` 结构路径读取段落与 run 直接格式
@@ -56,6 +57,8 @@ E2E 使用系统 Chrome。可通过环境变量指定：
 - `APP_URL`：已有环境地址；默认为 `http://127.0.0.1:5173/`，不可达时自动启动本地 Vite。
 
 也可不经 npm 直接运行：`node e2e/run-e2e.mjs`、`node e2e/run-large-e2e.mjs`（需 Node.js 20.19+）。脚本会自动启动临时 dev server，并在结束后关闭（含失败场景）。
+
+生产产物验证：`VITE_E2E=1 npm run build` 后 `npm run preview`，再以 `APP_URL=http://127.0.0.1:4173/` 运行 E2E。`__cd` 调试钩子仅在 DEV 或带 `VITE_E2E=1` 构建时开启，普通生产构建不暴露内部实例。
 
 E2E 覆盖：双屏加载、统计口径、页眉页脚过滤、移动段落抵消、表格短数值配对、格式差异、导航滚动、接受右侧、格式差异拒绝自动接受、DOCX 导出；修订场景按最终稿比对、修订/批注提示、修订单侧接受、导出清理 `w:ins`/`w:del` 并保留批注；窄屏单窗格与标签切换、中英界面切换。压测脚本覆盖约 880 段落文档的加载、比对、导航与耗时预算。
 
@@ -136,10 +139,13 @@ scripts\compose-down.bat     # 或 ./scripts/compose-down.sh
 
 ```
 src/
-  App.tsx              # 双屏编排、导航、接受/保留、导出（懒加载编辑器）
+  main.ts              # Vue 应用入口
+  App.vue              # 双屏编排、导航、接受/保留、导出（懒加载编辑器）
   i18n.ts              # 中英词典、插值与语言持久化
-  i18nReact.ts         # useLang：订阅语言切换
-  components/PaneEditor.tsx  # 懒加载的编辑器入口（含导入编辑器样式）
+  i18nVue.ts           # useLang：订阅语言切换
+  components/
+    PaneEditor.vue     # 懒加载的编辑器窗格（含导入编辑器样式）
+    EditorBridge.vue   # useDocxEditor → instance 事件桥
   diff/
     clause.ts          # 条款标题识别与分节
     pairing.ts         # 节/段落对齐（含表格结构相似度）
@@ -178,6 +184,6 @@ deploy/nginx.conf      # SPA 回退、gzip、静态资源长缓存
 - 修订计数按 OOXML 修订标记去重统计，可能与 Word 状态栏的“修订数”略有差异。
 - 导出清理覆盖正文、页眉页脚、脚注尾注与批注中的文本/格式修订；段落标记、表格行/单元格等**结构性修订只移除标记**（不会合并段落或删除行），导出提示会给出数量，需在 Word 中确认。
 - 大文档性能依赖对齐 DP 的 40000 单元上限，超出后退化为贪婪对齐；约 880 段落样例加载 + 比对约 4 秒，更大文档尚未验证。
-- 首屏只加载 React、diff 引擎与 i18n（约 190 KB JS，gzip 约 60 KB）；`docx-editor` 核心（约 6.1 MB，gzip 约 1.8 MB）与编辑器样式在首屏渲染后才异步载入，因此打开页面会先看到编辑器占位提示。该核心因内部模块初始化顺序要求保持单 chunk，不能进一步拆分。
+- 首屏只加载 Vue 运行时、diff 引擎与 i18n（约 127 KB JS，gzip 约 48 KB）；`docx-editor` 核心（约 5.9 MB，gzip 约 1.8 MB）与编辑器样式在首屏渲染后才异步载入，因此打开页面会先看到编辑器占位提示。该核心因内部模块初始化顺序要求保持单 chunk，不能进一步拆分。
 - 切换语言会触发重新比对并重置状态栏提示；文档内容与已执行的操作不受影响。
 - 窄屏下一次只显示一侧窗格；差异导航与接受/保留操作作用于当前可见窗格。
