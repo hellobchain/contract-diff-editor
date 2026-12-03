@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "node e2e/run-e2e.mjs"
+    "e2e": "node e2e/run-e2e.mjs",
+    "e2e:large": "node e2e/run-large-e2e.mjs"
   },
   "dependencies": {
     "@docx-editor.dev/core": "^2.42.1",

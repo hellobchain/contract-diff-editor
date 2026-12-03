@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import { DocxEditor, useDocxEditor } from '@docx-editor.dev/react';
 import type { DocxEditorInstance } from '@docx-editor.dev/core';
+import type { ReviewMeta } from '../docx/review';
 
 export interface PaneEditorProps {
   title: string;
@@ -10,6 +11,7 @@ export interface PaneEditorProps {
   bytes: ArrayBuffer | null;
   documentKey: number;
   paneRef: RefObject<HTMLElement | null>;
+  reviewMeta?: ReviewMeta | null;
   onInstance: (editor: DocxEditorInstance | null) => void;
   onChanged: () => void;
 }
@@ -35,6 +37,7 @@ export function PaneEditor({
   bytes,
   documentKey,
   paneRef,
+  reviewMeta,
   onInstance,
   onChanged,
 }: PaneEditorProps) {
@@ -50,6 +53,16 @@ export function PaneEditor({
         <div className="pane-title">
           <span className="pane-name">{title}</span>
           {fileName && <span className="pane-file" title={fileName}>{fileName}</span>}
+          {reviewMeta && (reviewMeta.revisions > 0 || reviewMeta.comments > 0) && (
+            <span
+              className="pane-review"
+              title="修订按最终稿参与比对；含修订的文档暂停格式检测"
+            >
+              {reviewMeta.revisions > 0 && `修订 ${reviewMeta.revisions}`}
+              {reviewMeta.revisions > 0 && reviewMeta.comments > 0 && ' · '}
+              {reviewMeta.comments > 0 && `批注 ${reviewMeta.comments}`}
+            </span>
+          )}
         </div>
         <span className={ready ? 'pane-badge pane-badge--ready' : 'pane-badge'}>
           {ready ? '已就绪' : '未加载'}

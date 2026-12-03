@@ -1,5 +1,5 @@
-import type { Editor } from '@docx-editor.dev/core';
-import type { HighlightRange } from '@docx-editor.dev/core';
+import { acceptedTextRanges } from '@docx-editor.dev/core';
+import type { Editor, HighlightRange, ParagraphText } from '@docx-editor.dev/core';
 import type { DiffChunk, DiffResult, TextRange } from './types';
 
 const COLORS = {
@@ -44,27 +44,42 @@ const emptySets = (): Sets => ({
   focus: [],
 });
 
-function rangeOf(
-  blockId: string,
-  text: string,
-  range: TextRange,
-  description?: string,
-): HighlightRange | null {
-  if (range.length <= 0 || range.start < 0) return null;
-  const slice = text.slice(range.start, range.start + range.length);
-  if (slice.length === 0) return null;
-  return {
-    blockId,
-    start: range.start,
-    length: range.length,
-    expectedText: slice,
-    description,
-  };
+type ParagraphTexts = ReadonlyMap<string, ParagraphText>;
+
+function paragraphTextsByBlock(editor: Editor): ParagraphTexts {
+  const map = new Map<string, ParagraphText>();
+  for (const paragraph of editor.getParagraphs()) {
+    map.set(paragraph.blockId, paragraph);
+  }
+  return map;
 }
 
-function fullRange(blockId: string, text: string): HighlightRange | null {
-  if (text.length === 0) return null;
-  return { blockId, start: 0, length: text.length, expectedText: text };
+/**
+ * Diff offsets count in `acceptedText` (tracked changes accepted), while highlight
+ * offsets count in the model `text`. Map one accepted range onto the model, splitting
+ * it when a tracked deletion or hidden text sits inside the range.
+ */
+function acceptedRange(
+  paragraph: ParagraphText | undefined,
+  range: TextRange,
+  description?: string,
+): HighlightRange[] {
+  if (!paragraph || range.length <= 0 || range.start < 0) return [];
+  if (range.start + range.length > paragraph.acceptedText.length) return [];
+  const mapped = acceptedTextRanges(paragraph, range.start, range.start + range.length);
+  return description ? mapped.map((item) => ({ ...item, description })) : mapped;
+}
+
+function fullAcceptedRange(
+  paragraph: ParagraphText | undefined,
+  description?: string,
+): HighlightRange[] {
+  if (!paragraph) return [];
+  return acceptedRange(
+    paragraph,
+    { start: 0, length: paragraph.acceptedText.length },
+    description,
+  );
 }
 
 function collectSide(
@@ -72,51 +87,39 @@ function collectSide(
   chunk: DiffChunk,
   side: 'left' | 'right',
   active: boolean,
+  paragraphs: ParagraphTexts,
 ): void {
   const para = side === 'left' ? chunk.left : chunk.right;
   if (!para) return;
-  const text = para.text;
+  const paragraph = paragraphs.get(para.blockId);
   const ranges = side === 'left' ? chunk.leftRanges : chunk.rightRanges;
   const sensitive = side === 'left' ? chunk.leftSensitive : chunk.rightSensitive;
   const isAddition = chunk.kind === 'added';
   const isDeletion = chunk.kind === 'deleted';
 
-  if (text.length > 0) {
-    if (isDeletion && side === 'left') {
-      const full = fullRange(para.blockId, text);
-      if (full) sets.blockStrong.push(full);
-    } else if (isAddition && side === 'right') {
-      const full = fullRange(para.blockId, text);
-      if (full) sets.blockStrong.push(full);
-    } else if (chunk.kind === 'modified') {
-      const full = fullRange(para.blockId, text);
-      if (full) sets.blockLight.push(full);
-    }
+  if (isDeletion && side === 'left') {
+    sets.blockStrong.push(...fullAcceptedRange(paragraph));
+  } else if (isAddition && side === 'right') {
+    sets.blockStrong.push(...fullAcceptedRange(paragraph));
+  } else if (chunk.kind === 'modified') {
+    sets.blockLight.push(...fullAcceptedRange(paragraph));
   }
 
   for (const range of ranges) {
-    const marked = rangeOf(para.blockId, text, range);
-    if (marked) sets.inline.push(marked);
+    sets.inline.push(...acceptedRange(paragraph, range));
   }
 
   for (const mark of sensitive) {
-    const marked = rangeOf(para.blockId, text, mark, '敏感字段变更');
-    if (marked) sets.sensitive.push(marked);
+    sets.sensitive.push(...acceptedRange(paragraph, mark, '敏感字段变更'));
   }
 
   if (chunk.formatChanged) {
-    const full = fullRange(para.blockId, text);
-    if (full) {
-      sets.format.push({
-        ...full,
-        description: chunk.formatSummary ? `格式变更：${chunk.formatSummary}` : '格式变更',
-      });
-    }
+    const description = chunk.formatSummary ? `格式变更：${chunk.formatSummary}` : '格式变更';
+    sets.format.push(...fullAcceptedRange(paragraph, description));
   }
 
   if (active) {
-    const full = fullRange(para.blockId, text);
-    if (full) sets.focus.push(full);
+    sets.focus.push(...fullAcceptedRange(paragraph));
   }
 }
 
@@ -162,10 +165,12 @@ export function applyDiffHighlights(
 ): void {
   const leftSets = emptySets();
   const rightSets = emptySets();
+  const leftParagraphs = paragraphTextsByBlock(left);
+  const rightParagraphs = paragraphTextsByBlock(right);
   for (const chunk of result.chunks) {
     const active = chunk.id === activeChunkId;
-    collectSide(leftSets, chunk, 'left', active);
-    collectSide(rightSets, chunk, 'right', active);
+    collectSide(leftSets, chunk, 'left', active, leftParagraphs);
+    collectSide(rightSets, chunk, 'right', active, rightParagraphs);
   }
   applySets(left, leftSets, false);
   applySets(right, rightSets, true);

@@ -1,4 +1,4 @@
-import type { DocxEditorInstance, HighlightRange } from '@docx-editor.dev/core';
+import type { AcceptedTextRange, DocxEditorInstance } from '@docx-editor.dev/core';
 import { applyStructurePlan } from '../docx/automation';
 import type { ParaIdMap } from '../docx/paraIds';
 import type { ChunkEdit, DiffChunk } from './types';
@@ -44,47 +44,23 @@ export function findInsertAnchor(
 }
 
 interface PlannedEdit {
-  range: HighlightRange;
+  range: AcceptedTextRange;
   text: string;
 }
 
 function planEdit(blockId: string, paragraphText: string, edit: ChunkEdit): PlannedEdit | null {
   const { leftStart, leftLength, rightText } = edit;
-
-  if (leftLength > 0) {
-    if (leftStart < 0 || leftStart + leftLength > paragraphText.length) return null;
-    return {
-      range: {
-        blockId,
-        start: leftStart,
-        length: leftLength,
-        expectedText: paragraphText.slice(leftStart, leftStart + leftLength),
-      },
-      text: rightText,
-    };
+  if (leftStart < 0 || leftLength < 0 || leftStart + leftLength > paragraphText.length) {
+    return null;
   }
-
-  // Pure insertion: replaceMatch needs a non-empty anchor. Rewrite one adjacent
-  // character together with the inserted text so offsets stay stable.
-  if (paragraphText.length === 0) {
-    return { range: { blockId, start: 0, length: 0, expectedText: '' }, text: rightText };
-  }
-  if (leftStart <= 0) {
-    return {
-      range: { blockId, start: 0, length: 1, expectedText: paragraphText[0] },
-      text: rightText + paragraphText[0],
-    };
-  }
-  if (leftStart < paragraphText.length) {
-    return {
-      range: { blockId, start: leftStart, length: 1, expectedText: paragraphText[leftStart] },
-      text: rightText + paragraphText[leftStart],
-    };
-  }
-  const last = paragraphText.length - 1;
   return {
-    range: { blockId, start: last, length: 1, expectedText: paragraphText[last] },
-    text: paragraphText[last] + rightText,
+    range: {
+      blockId,
+      start: leftStart,
+      length: leftLength,
+      expectedText: paragraphText.slice(leftStart, leftStart + leftLength),
+    },
+    text: rightText,
   };
 }
 
@@ -107,7 +83,7 @@ export function applyChunkEdits(
       return fail(`差异位置越界（偏移 ${edit.leftStart}），文档可能已变化，请重新比对`);
     }
     const result = instance.exec({
-      type: 'replaceMatch',
+      type: 'replaceAcceptedText',
       match: planned.range,
       text: planned.text,
     });

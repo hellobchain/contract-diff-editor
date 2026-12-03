@@ -1,59 +1,54 @@
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
+import { APP_URL, ROOT, ensureDevServer, findChrome } from './shared.mjs';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const APP_URL = process.env.APP_URL ?? 'http://127.0.0.1:5173/';
 const OLD_DOCX = path.join(ROOT, 'samples', 'complex-old.docx');
 const NEW_DOCX = path.join(ROOT, 'samples', 'complex-new.docx');
+const REV_OLD_DOCX = path.join(ROOT, 'samples', 'revision-old.docx');
+const REV_NEW_DOCX = path.join(ROOT, 'samples', 'revision-new.docx');
 
-const CHROME_CANDIDATES = [
-  process.env.CHROME_PATH,
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-].filter(Boolean);
-
-function findChrome() {
-  const found = CHROME_CANDIDATES.find((candidate) => existsSync(candidate));
-  if (!found) {
-    throw new Error('未找到 Chrome，请通过 CHROME_PATH 环境变量指定可执行文件');
-  }
-  return found;
+function plainXml(xml) {
+  return xml.replace(/<[^>]+>/g, '');
 }
 
-async function reachable(url) {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
-    return response.ok;
-  } catch {
-    return false;
+function readZipEntry(archive, entryName) {
+  let eocd = -1;
+  const end = Math.max(0, archive.length - 65_557);
+  for (let offset = archive.length - 22; offset >= end; offset -= 1) {
+    if (archive.readUInt32LE(offset) === 0x06054b50) {
+      eocd = offset;
+      break;
+    }
   }
-}
-
-async function ensureDevServer() {
-  if (await reachable(APP_URL)) return null;
-  const viteBin = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
-  if (!existsSync(viteBin)) {
-    throw new Error('未安装依赖：请先运行 npm install');
+  if (eocd < 0) throw new Error('ZIP end record not found');
+  const count = archive.readUInt16LE(eocd + 10);
+  let cursor = archive.readUInt32LE(eocd + 16);
+  for (let index = 0; index < count; index += 1) {
+    if (archive.readUInt32LE(cursor) !== 0x02014b50) {
+      throw new Error('Bad ZIP central directory');
+    }
+    const method = archive.readUInt16LE(cursor + 10);
+    const compressedSize = archive.readUInt32LE(cursor + 20);
+    const nameLength = archive.readUInt16LE(cursor + 28);
+    const extraLength = archive.readUInt16LE(cursor + 30);
+    const commentLength = archive.readUInt16LE(cursor + 32);
+    const localOffset = archive.readUInt32LE(cursor + 42);
+    const name = archive.subarray(cursor + 46, cursor + 46 + nameLength).toString('utf8');
+    if (name === entryName) {
+      const localNameLength = archive.readUInt16LE(localOffset + 26);
+      const localExtraLength = archive.readUInt16LE(localOffset + 28);
+      const start = localOffset + 30 + localNameLength + localExtraLength;
+      const data = archive.subarray(start, start + compressedSize);
+      if (method === 0) return data;
+      if (method === 8) return inflateRawSync(data);
+      throw new Error(`Unsupported ZIP method ${method}`);
+    }
+    cursor += 46 + nameLength + extraLength + commentLength;
   }
-  const child = spawn(
-    process.execPath,
-    [viteBin, '--host', '127.0.0.1', '--port', '5173'],
-    { cwd: ROOT, stdio: 'ignore' },
-  );
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    if (await reachable(APP_URL)) return child;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  child.kill();
-  throw new Error('开发服务器启动超时');
+  throw new Error(`ZIP entry not found: ${entryName}`);
 }
 
 const checks = [];
@@ -92,6 +87,7 @@ try {
   await inputs.nth(1).setInputFiles(NEW_DOCX);
   await page.waitForFunction(
     () => document.querySelectorAll('.pane-badge--ready').length === 2,
+    null,
     { timeout: 90_000 },
   );
   await page.waitForTimeout(1200);
@@ -206,6 +202,136 @@ try {
     header === 'PK' && statSync(exportPath).size > 10_000,
     `${header} ${statSync(exportPath).size}B`,
   );
+
+  // --- revision + comment scenario: compare the final text and export cleanly ---
+  await inputs.nth(0).setInputFiles(REV_OLD_DOCX);
+  await inputs.nth(1).setInputFiles(REV_NEW_DOCX);
+  await page.waitForFunction(
+    () => {
+      const diff = window.__cd?.diff;
+      const files = Array.from(document.querySelectorAll('.pane-file')).map((el) => el.textContent ?? '');
+      return (
+        files.some((name) => name.includes('revision-old')) &&
+        files.some((name) => name.includes('revision-new')) &&
+        document.querySelectorAll('.pane-review').length >= 1 &&
+        document.querySelectorAll('.pane-badge--ready').length === 2 &&
+        Boolean(diff) &&
+        diff.stats.modified === 4
+      );
+    },
+    null,
+    { timeout: 90_000 },
+  );
+  await page.waitForTimeout(600);
+
+  const revision = await page.evaluate(() => {
+    const diff = window.__cd?.diff;
+    return {
+      stats: diff?.stats ?? null,
+      chunks: (diff?.chunks ?? []).map((chunk) => ({
+        kind: chunk.kind,
+        left: chunk.left?.text ?? null,
+        right: chunk.right?.text ?? null,
+      })),
+      chips: Array.from(document.querySelectorAll('.pane-review')).map(
+        (el) => el.textContent ?? '',
+      ),
+      message: document.querySelector('.status-message')?.textContent ?? '',
+    };
+  });
+  check(
+    '修订文档按最终稿比对（修改 4，无增删）',
+    revision.stats &&
+      revision.stats.modified === 4 &&
+      revision.stats.added === 0 &&
+      revision.stats.deleted === 0,
+    JSON.stringify(revision.stats),
+  );
+  check(
+    '修订按最终稿读取（30日 → 45日）',
+    revision.chunks.some(
+      (chunk) =>
+        chunk.left?.includes('30日') &&
+        chunk.right?.includes('45日') &&
+        !chunk.right.includes('30日'),
+    ),
+    JSON.stringify(revision.chunks.map((chunk) => [chunk.left, chunk.right])),
+  );
+  check(
+    '窗格展示修订与批注数量',
+    revision.chips.some((chip) => chip.includes('修订') && chip.includes('批注 1')),
+    revision.chips.join(' | '),
+  );
+  check(
+    '加载提示说明修订比对口径',
+    revision.message.includes('含修订') && revision.message.includes('格式检测已暂停'),
+    revision.message,
+  );
+  check('含修订时暂停格式检测', revision.stats?.formatted === 0, String(revision.stats?.formatted));
+
+  const foundPayment = await seekChunk(page, async () => {
+    const text = (await detailText(page, '.detail-left'))?.replace(/\s+/g, ' ').trim();
+    return Boolean(text?.includes('30日'));
+  });
+  check('导航到修订后的付款条款', foundPayment);
+  if (foundPayment) {
+    await page.getByRole('button', { name: '接受右侧' }).click();
+    await page.waitForTimeout(1500);
+    const accepted = await page.evaluate(() =>
+      window.__cd.left
+        .getParagraphs()
+        .some(
+          (para) => para.acceptedText.includes('45日') && !para.acceptedText.includes('30日'),
+        ),
+    );
+    check('接受右侧把最终稿写回左文档', accepted);
+  }
+
+  await inputs.nth(0).setInputFiles(REV_NEW_DOCX);
+  await page.waitForFunction(
+    () => {
+      const diff = window.__cd?.diff;
+      const files = Array.from(document.querySelectorAll('.pane-file')).map(
+        (el) => el.textContent ?? '',
+      );
+      return (
+        files.filter((name) => name.includes('revision-new')).length >= 2 &&
+        document.querySelectorAll('.pane-review').length >= 2 &&
+        Boolean(diff) &&
+        diff.chunks.length === 0
+      );
+    },
+    null,
+    { timeout: 90_000 },
+  );
+  await page.waitForTimeout(600);
+
+  const cleanDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
+  await page.getByRole('button', { name: '导出左文档' }).click();
+  const cleanDownload = await cleanDownloadPromise;
+  const cleanPath = path.join(downloadDir, 'revision-clean-export.docx');
+  await cleanDownload.saveAs(cleanPath);
+  await page.waitForTimeout(400);
+
+  const cleanArchive = readFileSync(cleanPath);
+  const exportedXml = readZipEntry(cleanArchive, 'word/document.xml').toString('utf8');
+  const exportedText = plainXml(exportedXml);
+  check(
+    '导出前接受全部修订（无 w:ins / w:del）',
+    !exportedXml.includes('<w:ins') && !exportedXml.includes('<w:del'),
+  );
+  check(
+    '导出保留最终稿文本',
+    exportedText.includes('45日') &&
+      !exportedText.includes('30日') &&
+      exportedText.includes('除双方另有书面约定外') &&
+      exportedText.includes('，必要时提交仲裁'),
+  );
+  const commentsXml = readZipEntry(cleanArchive, 'word/comments.xml').toString('utf8');
+  check('导出保留批注', commentsXml.includes('付款金额以财务复核为准'));
+
+  const leftPaneHead = (await page.locator('.pane').nth(0).locator('.pane-head').textContent()) ?? '';
+  check('导出后左文档修订计数清零', !leftPaneHead.includes('修订'), leftPaneHead);
 
   check('无控制台错误', consoleErrors.length === 0, consoleErrors.join(' | '));
 } catch (error) {

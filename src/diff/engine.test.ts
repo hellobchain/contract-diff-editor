@@ -196,4 +196,11 @@ describe('toParaInfos', () => {
       { blockId: 'y', text: '乙', index: 1 },
     ]);
   });
+
+  it('prefers acceptedText so tracked changes compare as the final version', () => {
+    const infos = toParaInfos([
+      { blockId: 'x', text: '甲方应在30日45日内付款', acceptedText: '甲方应在45日内付款' },
+    ]);
+    expect(infos[0].text).toBe('甲方应在45日内付款');
+  });
 });

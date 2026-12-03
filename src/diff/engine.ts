@@ -234,11 +234,11 @@ export function computeDiff(
 }
 
 export function toParaInfos(
-  paragraphs: readonly { blockId: string; text: string }[],
+  paragraphs: readonly { blockId: string; text: string; acceptedText?: string }[],
 ): ParaInfo[] {
   return paragraphs.map((para, index) => ({
     blockId: para.blockId,
-    text: para.text,
+    text: para.acceptedText ?? para.text,
     index,
   }));
 }

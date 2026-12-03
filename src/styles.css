@@ -325,6 +325,15 @@ button.primary:hover:not(:disabled) {
   max-width: 320px;
 }
 
+.pane-review {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  white-space: nowrap;
+}
+
 .pane-badge {
   font-size: 11px;
   padding: 1px 8px;

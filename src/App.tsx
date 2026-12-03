@@ -10,6 +10,7 @@ import { acceptChunkRight, findInsertAnchor } from './diff/accept';
 import { bindScrollSync, findScrollContainer, type ScrollSyncHandle } from './diff/scrollSync';
 import { buildParaIdMap, type ParaIdMap } from './docx/paraIds';
 import { isBodyBlockId, readParagraphFormats, type FormatMap } from './docx/format';
+import { inspectReview, stripRevisions, type ReviewMeta } from './docx/review';
 
 const KIND_LABEL: Record<ChunkKind, string> = {
   modified: '修改',
@@ -53,6 +54,9 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [paragraphCounts, setParagraphCounts] = useState({ left: 0, right: 0 });
   const [syncEnabled, setSyncEnabled] = useState(false);
+  const [reviewMeta, setReviewMeta] = useState<{ left: ReviewMeta | null; right: ReviewMeta | null }>(
+    { left: null, right: null },
+  );
 
   const leftPaneRef = useRef<HTMLElement | null>(null);
   const rightPaneRef = useRef<HTMLElement | null>(null);
@@ -116,7 +120,9 @@ export function App() {
       return nextChunk?.id ?? result.chunks[0]?.id ?? null;
     });
     setMessage((prev) =>
-      result.chunks.length === 0 ? '两侧文档在当前忽略规则下没有差异' : prev,
+      result.chunks.length === 0 && leftParas.length > 0 && rightParas.length > 0
+        ? '两侧文档在当前忽略规则下没有差异'
+        : prev,
     );
   }, [leftEditor, rightEditor, rules]);
 
@@ -283,24 +289,29 @@ export function App() {
     }
     try {
       const bytes = await file.arrayBuffer();
-      const formats = readParagraphFormats(bytes);
+      const meta = inspectReview(bytes);
+      const hasRevisions = meta.revisions > 0;
+      const formats = hasRevisions ? null : readParagraphFormats(bytes);
       if (side === 'left') {
         setLeftBytes(bytes);
         setLeftName(file.name);
         setLeftEditor(null);
         setDocKeys((prev) => ({ ...prev, left: prev.left + 1 }));
         formatMapsRef.current.left = formats;
+        setReviewMeta((prev) => ({ ...prev, left: meta }));
       } else {
         setRightBytes(bytes);
         setRightName(file.name);
         setRightEditor(null);
         setDocKeys((prev) => ({ ...prev, right: prev.right + 1 }));
         formatMapsRef.current.right = formats;
+        setReviewMeta((prev) => ({ ...prev, right: meta }));
       }
       setDiff(null);
       setActiveId(null);
       setKeptLeft(new Set());
-      setMessage(`已加载${side === 'left' ? '左' : '右'}侧文档：${file.name}`);
+      const revisionNote = hasRevisions ? '；含修订，按最终稿比对，格式检测已暂停' : '';
+      setMessage(`已加载${side === 'left' ? '左' : '右'}侧文档：${file.name}${revisionNote}`);
     } catch (error) {
       setMessage(`读取文件失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -313,8 +324,10 @@ export function App() {
     }
     setBusy(true);
     try {
-      const bytes = await leftEditor.save();
-      const blob = new Blob([bytes], { type: DOCX_MIME });
+      const saved = await leftEditor.save();
+      const cleaned = stripRevisions(saved);
+      const bytes = cleaned.bytes;
+      const blob = new Blob([bytes.slice().buffer], { type: DOCX_MIME });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -323,7 +336,17 @@ export function App() {
         : '比对结果.docx';
       link.click();
       URL.revokeObjectURL(url);
-      setMessage('已导出左文档（无修订痕迹）');
+      const meta = inspectReview(bytes);
+      setReviewMeta((prev) => ({ ...prev, left: meta }));
+      const notes: string[] = [];
+      notes.push(cleaned.removed > 0 ? `已接受 ${cleaned.removed} 处修订` : '无修订痕迹');
+      if (cleaned.structural > 0) {
+        notes.push(`${cleaned.structural} 处段落/表格结构修订需在 Word 中确认`);
+      }
+      if (cleaned.error) notes.push(`修订清理失败：${cleaned.error}`);
+      if (meta.revisions > 0) notes.push(`仍有 ${meta.revisions} 处修订未清理`);
+      if (meta.comments > 0) notes.push(`保留 ${meta.comments} 条批注`);
+      setMessage(`已导出左文档（${notes.join('，')}）`);
     } catch (error) {
       setMessage(`导出失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -347,6 +370,14 @@ export function App() {
     },
     [],
   );
+
+  const handleLeftInstance = useCallback((editor: DocxEditorInstance | null) => {
+    setLeftEditor(editor);
+  }, []);
+
+  const handleRightInstance = useCallback((editor: DocxEditorInstance | null) => {
+    setRightEditor(editor);
+  }, []);
 
   const stats = diff?.stats;
   const activeLabel = activeChunk
@@ -503,7 +534,8 @@ export function App() {
           bytes={leftBytes}
           documentKey={docKeys.left}
           paneRef={leftPaneRef}
-          onInstance={setLeftEditor}
+          reviewMeta={reviewMeta.left}
+          onInstance={handleLeftInstance}
           onChanged={scheduleRecompute}
         />
         <PaneEditor
@@ -513,7 +545,8 @@ export function App() {
           bytes={rightBytes}
           documentKey={docKeys.right}
           paneRef={rightPaneRef}
-          onInstance={setRightEditor}
+          reviewMeta={reviewMeta.right}
+          onInstance={handleRightInstance}
           onChanged={scheduleRecompute}
         />
       </main>
