@@ -1,36 +1,10 @@
 import { openHeadlessDocument } from '@docx-editor.dev/core/store';
 import type { OoxmlElement, OoxmlNode } from '@docx-editor.dev/core/store';
+import { BODY_PREFIX, isBodyBlockId } from './body';
+import type { FormatMap, ParagraphFormat, RunFormat } from './formatCompare';
 
-export interface RunFormat {
-  bold: boolean;
-  italic: boolean;
-  underline: boolean;
-  strike: boolean;
-  sizePt: number | null;
-  font: string | null;
-  color: string | null;
-  highlight: string | null;
-  verticalAlign: string | null;
-}
+export type { FormatMap, ParagraphFormat, RunFormat } from './formatCompare';
 
-export interface ParagraphFormat {
-  blockId: string;
-  text: string;
-  styleId: string | null;
-  alignment: string | null;
-  indentLeft: number | null;
-  indentRight: number | null;
-  firstLineIndent: number | null;
-  spacingBefore: number | null;
-  spacingAfter: number | null;
-  lineSpacing: string | null;
-  numbering: string | null;
-  runs: RunFormat[];
-}
-
-export type FormatMap = ReadonlyMap<string, ParagraphFormat>;
-
-const BODY_PREFIX = '/word/document.xml#';
 const INLINE_CONTAINERS = new Set([
   'hyperlink',
   'contentControl',
@@ -39,10 +13,6 @@ const INLINE_CONTAINERS = new Set([
   'fldSimple',
   'generic',
 ]);
-
-export function isBodyBlockId(blockId: string): boolean {
-  return blockId.startsWith(BODY_PREFIX);
-}
 
 function isElement(node: OoxmlNode): node is OoxmlElement {
   return node.kind !== 'textValue';
@@ -240,93 +210,4 @@ export function readParagraphFormats(bytes: ArrayBuffer | Uint8Array): FormatMap
   walk(root, '');
 
   return map;
-}
-
-function runKey(run: RunFormat): string {
-  return [
-    run.bold ? 'B' : '',
-    run.italic ? 'I' : '',
-    run.underline ? 'U' : '',
-    run.strike ? 'S' : '',
-    run.sizePt ?? '',
-    run.font ?? '',
-    run.color ?? '',
-    run.highlight ?? '',
-    run.verticalAlign ?? '',
-  ].join('|');
-}
-
-export function formatKey(format: ParagraphFormat): string {
-  const paragraphKey = [
-    format.styleId ?? '',
-    format.alignment ?? '',
-    format.indentLeft ?? '',
-    format.indentRight ?? '',
-    format.firstLineIndent ?? '',
-    format.spacingBefore ?? '',
-    format.spacingAfter ?? '',
-    format.lineSpacing ?? '',
-    format.numbering ?? '',
-  ].join('|');
-  const runKeys = new Set(format.runs.map(runKey));
-  return `${paragraphKey}::${[...runKeys].sort().join(';')}`;
-}
-
-export function paragraphFormatsEqual(left: ParagraphFormat, right: ParagraphFormat): boolean {
-  return formatKey(left) === formatKey(right);
-}
-
-function distinct(formats: readonly RunFormat[], value: (run: RunFormat) => string): Set<string> {
-  return new Set(formats.map((run) => value(run)));
-}
-
-function setsEqual(a: Set<string>, b: Set<string>): boolean {
-  if (a.size !== b.size) return false;
-  for (const item of a) {
-    if (!b.has(item)) return false;
-  }
-  return true;
-}
-
-const ASPECTS: { label: string; value: (run: RunFormat) => string }[] = [
-  { label: '加粗', value: (run) => String(run.bold) },
-  { label: '斜体', value: (run) => String(run.italic) },
-  { label: '下划线', value: (run) => String(run.underline) },
-  { label: '删除线', value: (run) => String(run.strike) },
-  { label: '字号', value: (run) => String(run.sizePt ?? '') },
-  { label: '字体', value: (run) => run.font ?? '' },
-  { label: '颜色', value: (run) => run.color ?? '' },
-  { label: '高亮', value: (run) => run.highlight ?? '' },
-  { label: '上下标', value: (run) => run.verticalAlign ?? '' },
-];
-
-export function compareParagraphFormat(
-  left: ParagraphFormat,
-  right: ParagraphFormat,
-): string | null {
-  if (paragraphFormatsEqual(left, right)) return null;
-  const aspects: string[] = [];
-  if (left.styleId !== right.styleId) aspects.push('段落样式');
-  if (left.alignment !== right.alignment) aspects.push('对齐方式');
-  if (
-    left.indentLeft !== right.indentLeft ||
-    left.indentRight !== right.indentRight ||
-    left.firstLineIndent !== right.firstLineIndent
-  ) {
-    aspects.push('缩进');
-  }
-  if (left.lineSpacing !== right.lineSpacing) aspects.push('行距');
-  if (
-    left.spacingBefore !== right.spacingBefore ||
-    left.spacingAfter !== right.spacingAfter
-  ) {
-    aspects.push('段间距');
-  }
-  if (left.numbering !== right.numbering) aspects.push('编号');
-  for (const aspect of ASPECTS) {
-    if (!setsEqual(distinct(left.runs, aspect.value), distinct(right.runs, aspect.value))) {
-      aspects.push(aspect.label);
-    }
-  }
-  return aspects.length > 0 ? aspects.join('、') : '格式';
 }

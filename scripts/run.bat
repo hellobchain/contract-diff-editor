@@ -14,7 +14,10 @@ if not exist node_modules (
 )
 
 if /i "%~1"=="preview" goto preview
+if /i "%~1"=="dev" goto dev
 if not "%~1"=="" goto usage
+
+:dev
 
 if "%APP_PORT%"=="" set APP_PORT=5173
 echo Dev server: http://%APP_HOST%:%APP_PORT%

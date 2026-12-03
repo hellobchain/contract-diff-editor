@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { RefObject } from 'react';
+import '@docx-editor.dev/core/styles/editor.css';
 import { DocxEditor, useDocxEditor } from '@docx-editor.dev/react';
 import type { DocxEditorInstance } from '@docx-editor.dev/core';
+import { t } from '../i18n';
+import { useLang } from '../i18nReact';
 import type { ReviewMeta } from '../docx/review';
 
 export interface PaneEditorProps {
+  side: 'left' | 'right';
   title: string;
   hint: string;
   fileName: string | null;
@@ -31,6 +35,7 @@ function InstanceBridge({
 }
 
 export function PaneEditor({
+  side,
   title,
   hint,
   fileName,
@@ -41,6 +46,7 @@ export function PaneEditor({
   onInstance,
   onChanged,
 }: PaneEditorProps) {
+  const lang = useLang();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -48,24 +54,21 @@ export function PaneEditor({
   }, [documentKey]);
 
   return (
-    <section className="pane" ref={paneRef as RefObject<HTMLElement>}>
+    <section className="pane" data-side={side} ref={paneRef as RefObject<HTMLElement>}>
       <header className="pane-head">
         <div className="pane-title">
           <span className="pane-name">{title}</span>
           {fileName && <span className="pane-file" title={fileName}>{fileName}</span>}
           {reviewMeta && (reviewMeta.revisions > 0 || reviewMeta.comments > 0) && (
-            <span
-              className="pane-review"
-              title="修订按最终稿参与比对；含修订的文档暂停格式检测"
-            >
-              {reviewMeta.revisions > 0 && `修订 ${reviewMeta.revisions}`}
+            <span className="pane-review" title={t('pane.reviewTitle')}>
+              {reviewMeta.revisions > 0 && t('pane.revisions', { count: reviewMeta.revisions })}
               {reviewMeta.revisions > 0 && reviewMeta.comments > 0 && ' · '}
-              {reviewMeta.comments > 0 && `批注 ${reviewMeta.comments}`}
+              {reviewMeta.comments > 0 && t('pane.comments', { count: reviewMeta.comments })}
             </span>
           )}
         </div>
         <span className={ready ? 'pane-badge pane-badge--ready' : 'pane-badge'}>
-          {ready ? '已就绪' : '未加载'}
+          {ready ? t('pane.ready') : t('pane.notLoaded')}
         </span>
       </header>
       <div className="pane-body">
@@ -75,7 +78,7 @@ export function PaneEditor({
             document={bytes}
             mode="edit"
             zoomMode="auto"
-            locale="zh-CN"
+            locale={lang === 'zh' ? 'zh-CN' : 'en-US'}
             author="合同比对"
             onReady={() => setReady(true)}
             onChange={onChanged}
@@ -88,7 +91,7 @@ export function PaneEditor({
         ) : (
           <div className="pane-empty">{hint}</div>
         )}
-        {bytes && !ready && <div className="pane-loading">正在打开文档…</div>}
+        {bytes && !ready && <div className="pane-loading">{t('pane.loading')}</div>}
       </div>
     </section>
   );

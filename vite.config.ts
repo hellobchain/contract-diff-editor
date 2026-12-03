@@ -12,6 +12,13 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              // Vite's preload helper is imported by the entry; keep it out of the
+              // docx-editor chunk or the entry would statically pull 6 MB again.
+              name: 'vite-preload',
+              test: /preload-helper/,
+              priority: 50,
+            },
+            {
               name: 'docx-editor',
               test: /node_modules[\\/]@docx-editor\.dev[\\/]/,
               priority: 30,
@@ -19,7 +26,7 @@ export default defineConfig({
             {
               name: 'react-vendor',
               test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
-              priority: 20,
+              priority: 40,
             },
             {
               name: 'diff-engine',

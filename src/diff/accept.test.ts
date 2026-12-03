@@ -31,7 +31,7 @@ function fakeInstance(): DocxEditorInstance {
 }
 
 describe('acceptAllChunks', () => {
-  it('accepts text chunks and skips format-only and kept chunks', () => {
+  it('accepts text chunks and skips format-only and kept chunks', async () => {
     const textChunk: DiffChunk = {
       ...chunk('modified', 'a', 'ra'),
       edits: [{ leftStart: 0, leftLength: 4, rightText: 'RIGHT' }],
@@ -45,7 +45,7 @@ describe('acceptAllChunks', () => {
       ...chunk('modified', 'c', 'rc'),
       edits: [{ leftStart: 0, leftLength: 4, rightText: 'NO' }],
     };
-    const outcome = acceptAllChunks(
+    const outcome = await acceptAllChunks(
       fakeInstance(),
       [textChunk, formatChunk, keptChunk],
       new Map(),
@@ -59,8 +59,8 @@ describe('acceptAllChunks', () => {
     expect(outcome.message).toContain('跳过 1 处仅格式差异');
   });
 
-  it('reports an empty diff set as nothing to accept', () => {
-    const outcome = acceptAllChunks(fakeInstance(), [], new Map());
+  it('reports an empty diff set as nothing to accept', async () => {
+    const outcome = await acceptAllChunks(fakeInstance(), [], new Map());
     expect(outcome.changed).toBe(false);
     expect(outcome.message).toBe('没有可批量接受的差异');
   });

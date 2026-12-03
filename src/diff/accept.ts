@@ -1,6 +1,7 @@
 import type { AcceptedTextRange, DocxEditorInstance } from '@docx-editor.dev/core';
-import { applyStructurePlan } from '../docx/automation';
+import type { StructureOutcome, StructurePlan } from '../docx/automation';
 import type { ParaIdMap } from '../docx/paraIds';
+import { t } from '../i18n';
 import type { ChunkEdit, DiffChunk } from './types';
 
 export type AcceptOutcome = {
@@ -11,6 +12,14 @@ export type AcceptOutcome = {
 
 const ok = (changed: boolean, message = ''): AcceptOutcome => ({ ok: true, changed, message });
 const fail = (message: string): AcceptOutcome => ({ ok: false, changed: false, message });
+
+async function applyPlan(
+  instance: DocxEditorInstance,
+  plan: StructurePlan,
+): Promise<StructureOutcome> {
+  const { applyStructurePlan } = await import('../docx/automation');
+  return applyStructurePlan(instance, plan);
+}
 
 export interface InsertAnchor {
   afterBlockId: string | null;
@@ -70,16 +79,20 @@ function batchMessage(outcome: BatchAcceptOutcome): string {
     outcome.skippedFormat === 0 &&
     outcome.skippedOther === 0
   ) {
-    return '没有可批量接受的差异';
+    return t('accept.batch.none');
   }
   const parts: string[] = [];
-  if (outcome.modified > 0) parts.push(`修改 ${outcome.modified} 处`);
-  if (outcome.inserted > 0) parts.push(`新增 ${outcome.inserted} 段`);
-  if (outcome.deleted > 0) parts.push(`删除 ${outcome.deleted} 段`);
-  if (outcome.skippedFormat > 0) parts.push(`跳过 ${outcome.skippedFormat} 处仅格式差异`);
-  if (outcome.skippedOther > 0) parts.push(`跳过 ${outcome.skippedOther} 处无需修改项`);
-  if (outcome.failed > 0) parts.push(`失败 ${outcome.failed} 处，请重新比对后再试`);
-  return `批量接受右侧：${parts.join('，')}`;
+  if (outcome.modified > 0) parts.push(t('accept.batch.modified', { count: outcome.modified }));
+  if (outcome.inserted > 0) parts.push(t('accept.batch.inserted', { count: outcome.inserted }));
+  if (outcome.deleted > 0) parts.push(t('accept.batch.deleted', { count: outcome.deleted }));
+  if (outcome.skippedFormat > 0) {
+    parts.push(t('accept.batch.skippedFormat', { count: outcome.skippedFormat }));
+  }
+  if (outcome.skippedOther > 0) {
+    parts.push(t('accept.batch.skippedOther', { count: outcome.skippedOther }));
+  }
+  if (outcome.failed > 0) parts.push(t('accept.batch.failed', { count: outcome.failed }));
+  return t('accept.batch.prefix', { parts: parts.join(t('accept.batch.sep')) });
 }
 
 /**
@@ -87,12 +100,12 @@ function batchMessage(outcome: BatchAcceptOutcome): string {
  * paragraph structure intact), then all insertions and deletions go through a single
  * structure plan so paragraph handles are resolved once.
  */
-export function acceptAllChunks(
+export async function acceptAllChunks(
   instance: DocxEditorInstance,
   chunks: readonly DiffChunk[],
   paraIds: ParaIdMap,
   kept: ReadonlySet<string> = new Set(),
-): BatchAcceptOutcome {
+): Promise<BatchAcceptOutcome> {
   const outcome: BatchAcceptOutcome = {
     ok: true,
     changed: false,
@@ -173,7 +186,7 @@ export function acceptAllChunks(
     deletes.length + [...inserts.values()].reduce((sum, group) => sum + group.chunkIds.length, 0);
   if (inserts.size > 0 || deletes.length > 0) {
     try {
-      const structure = applyStructurePlan(instance, {
+      const structure = await applyPlan(instance, {
         inserts: [...inserts.values()].map(({ afterParaId, beforeParaId, texts }) => ({
           afterParaId,
           beforeParaId,
@@ -233,8 +246,8 @@ export function applyChunkEdits(
   chunk: DiffChunk,
 ): AcceptOutcome {
   const para = chunk.left;
-  if (!para) return fail('该差异没有左侧段落，无法改写到左文档');
-  if (chunk.edits.length === 0) return ok(false, '该差异仅由忽略规则判定，无需修改');
+  if (!para) return fail(t('accept.noLeft'));
+  if (chunk.edits.length === 0) return ok(false, t('accept.ignoredOnly'));
 
   const edits = [...chunk.edits].sort(
     (a, b) => b.leftStart - a.leftStart || b.leftLength - a.leftLength,
@@ -244,7 +257,7 @@ export function applyChunkEdits(
   for (const edit of edits) {
     const planned = planEdit(para.blockId, para.text, edit);
     if (!planned) {
-      return fail(`差异位置越界（偏移 ${edit.leftStart}），文档可能已变化，请重新比对`);
+      return fail(t('accept.outOfBounds', { offset: edit.leftStart }));
     }
     const result = instance.exec({
       type: 'replaceAcceptedText',
@@ -252,58 +265,60 @@ export function applyChunkEdits(
       text: planned.text,
     });
     if (!result.ok) {
-      return fail(`改写左文档失败：${result.code} ${result.reason}`);
+      return fail(t('accept.execFailed', { code: result.code, reason: result.reason }));
     }
     if (result.changed) applied += 1;
   }
-  return ok(applied > 0, applied > 0 ? `已接受 ${applied} 处修改` : '文档没有变化');
+  return ok(applied > 0, applied > 0 ? t('accept.applied', { count: applied }) : t('accept.unchanged'));
 }
 
-export function acceptChunkRight(
+export async function acceptChunkRight(
   instance: DocxEditorInstance,
   chunk: DiffChunk,
   chunks: readonly DiffChunk[],
   index: number,
   paraIds: ParaIdMap,
-): AcceptOutcome {
+): Promise<AcceptOutcome> {
   if (chunk.kind === 'modified') {
     return applyChunkEdits(instance, chunk);
   }
 
   if (chunk.kind === 'added') {
-    if (!chunk.right) return fail('缺少右侧段落内容');
+    if (!chunk.right) return fail(t('accept.missingRight'));
     const anchor = findInsertAnchor(chunks, index);
     const afterParaId = anchor.afterBlockId ? paraIds.get(anchor.afterBlockId) ?? null : null;
     const beforeParaId = anchor.beforeBlockId ? paraIds.get(anchor.beforeBlockId) ?? null : null;
     if (anchor.afterBlockId && !afterParaId) {
-      return fail('无法解析插入锚点的段落标识，请重新比对后再试');
+      return fail(t('accept.anchorUnresolved'));
     }
     if (anchor.beforeBlockId && !beforeParaId) {
-      return fail('无法解析插入锚点的段落标识，请重新比对后再试');
+      return fail(t('accept.anchorUnresolved'));
     }
-    const outcome = applyStructurePlan(instance, {
+    const outcome = await applyPlan(instance, {
       inserts: [{ afterParaId, beforeParaId, texts: [chunk.right.text] }],
       deleteParaIds: [],
     });
     if (outcome.inserted === 0) {
-      return fail(`未能定位插入位置（锚点 ${outcome.missingAnchors.join('、') || '缺失'}）`);
+      const anchors = outcome.missingAnchors.join(t('accept.listSep')) || t('detail.empty');
+      return fail(t('accept.insertFailed', { anchors }));
     }
-    return ok(true, '已把右侧新增段落写入左文档');
+    return ok(true, t('accept.inserted'));
   }
 
   if (chunk.kind === 'deleted') {
-    if (!chunk.left) return fail('缺少左侧段落标识');
+    if (!chunk.left) return fail(t('accept.missingLeft'));
     const paraId = paraIds.get(chunk.left.blockId);
-    if (!paraId) return fail('无法解析左侧段落的段落标识，请重新比对后再试');
-    const outcome = applyStructurePlan(instance, {
+    if (!paraId) return fail(t('accept.anchorUnresolved'));
+    const outcome = await applyPlan(instance, {
       inserts: [],
       deleteParaIds: [paraId],
     });
     if (outcome.deleted === 0) {
-      return fail(`未能删除段落（标识 ${outcome.missingAnchors.join('、') || paraId}）`);
+      const id = outcome.missingAnchors.join(t('accept.listSep')) || paraId;
+      return fail(t('accept.deleteFailed', { id }));
     }
-    return ok(true, '已按右侧删除该段落');
+    return ok(true, t('accept.deleted'));
   }
 
-  return fail('未知的差异类型');
+  return fail(t('accept.unknown'));
 }

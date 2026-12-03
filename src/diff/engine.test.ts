@@ -3,7 +3,7 @@ import type { ParaInfo } from './types';
 import { DEFAULT_RULES } from './normalize';
 import type { IgnoreRules } from './normalize';
 import { computeDiff, toParaInfos } from './engine';
-import type { ParagraphFormat, RunFormat } from '../docx/format';
+import type { ParagraphFormat, RunFormat } from '../docx/formatCompare';
 
 const para = (blockId: string, text: string, index: number): ParaInfo => ({
   blockId,

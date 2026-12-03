@@ -367,6 +367,72 @@ try {
   const leftPaneHead = (await page.locator('.pane').nth(0).locator('.pane-head').textContent()) ?? '';
   check('导出后左文档修订计数清零', !leftPaneHead.includes('修订'), leftPaneHead);
 
+  // --- responsive layout and language switch ---
+  await page.setViewportSize({ width: 480, height: 900 });
+  await page.waitForTimeout(600);
+  const mobileInitial = await page.evaluate(() => {
+    const panes = Array.from(document.querySelectorAll('.pane')).map((el) => ({
+      side: el.getAttribute('data-side'),
+      display: getComputedStyle(el).display,
+    }));
+    const tabs = Array.from(document.querySelectorAll('.mobile-pane-tabs button')).map(
+      (el) => el.textContent ?? '',
+    );
+    return { panes, tabs };
+  });
+  check(
+    '窄屏仅显示单侧窗格并出现切换标签',
+    mobileInitial.tabs.length === 2 &&
+      mobileInitial.panes.filter((pane) => pane.display !== 'none').length === 1 &&
+      mobileInitial.panes.find((pane) => pane.display !== 'none')?.side === 'left',
+    JSON.stringify(mobileInitial),
+  );
+
+  await page.locator('.mobile-pane-tabs button').nth(1).click();
+  await page.waitForTimeout(300);
+  const mobileSwitched = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.pane')).map((el) => ({
+      side: el.getAttribute('data-side'),
+      display: getComputedStyle(el).display,
+    })),
+  );
+  check(
+    '移动端切换到新版窗格',
+    mobileSwitched.find((pane) => pane.side === 'right')?.display !== 'none' &&
+      mobileSwitched.find((pane) => pane.side === 'left')?.display === 'none',
+    JSON.stringify(mobileSwitched),
+  );
+
+  await page.locator('.lang-switch button').nth(1).click();
+  await page.waitForTimeout(800);
+  const english = await page.evaluate(() => ({
+    title: document.querySelector('.brand h1')?.textContent ?? '',
+    next: Array.from(document.querySelectorAll('button')).some(
+      (button) => button.textContent === 'Next',
+    ),
+    lang: document.documentElement.lang,
+  }));
+  check(
+    '切换英文界面',
+    english.title === 'Contract Diff' && english.next && english.lang === 'en',
+    JSON.stringify(english),
+  );
+
+  await page.locator('.lang-switch button').nth(0).click();
+  await page.waitForTimeout(800);
+  const backToZh = await page.evaluate(() => ({
+    title: document.querySelector('.brand h1')?.textContent ?? '',
+    next: Array.from(document.querySelectorAll('button')).some(
+      (button) => button.textContent === '下一处',
+    ),
+    lang: document.documentElement.lang,
+  }));
+  check(
+    '切回中文界面',
+    backToZh.title === '合同差异性比对' && backToZh.next && backToZh.lang === 'zh-CN',
+    JSON.stringify(backToZh),
+  );
+
   check('无控制台错误', consoleErrors.length === 0, consoleErrors.join(' | '));
 } catch (error) {
   failure = error;

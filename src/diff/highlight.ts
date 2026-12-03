@@ -1,5 +1,6 @@
 import { acceptedTextRanges } from '@docx-editor.dev/core';
 import type { Editor, HighlightRange, ParagraphText } from '@docx-editor.dev/core';
+import { t } from '../i18n';
 import type { DiffChunk, DiffResult, TextRange } from './types';
 
 const COLORS = {
@@ -110,11 +111,13 @@ function collectSide(
   }
 
   for (const mark of sensitive) {
-    sets.sensitive.push(...acceptedRange(paragraph, mark, '敏感字段变更'));
+    sets.sensitive.push(...acceptedRange(paragraph, mark, t('hl.sensitive')));
   }
 
   if (chunk.formatChanged) {
-    const description = chunk.formatSummary ? `格式变更：${chunk.formatSummary}` : '格式变更';
+    const description = chunk.formatSummary
+      ? t('hl.formatWith', { summary: chunk.formatSummary })
+      : t('hl.format');
     sets.format.push(...fullAcceptedRange(paragraph, description));
   }
 

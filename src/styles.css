@@ -89,6 +89,32 @@ body {
   cursor: pointer;
 }
 
+.lang-switch {
+  display: inline-flex;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.lang-btn {
+  border: 0;
+  border-radius: 0;
+  background: #1e293b;
+  color: #cbd5e1;
+  font-size: 12px;
+  padding: 7px 10px;
+}
+
+.lang-btn:hover:not(:disabled) {
+  background: #273449;
+}
+
+.lang-btn--active,
+.lang-btn--active:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+
 button {
   padding: 6px 12px;
   border-radius: 6px;
@@ -285,6 +311,20 @@ button.primary:hover:not(:disabled) {
   min-height: 0;
 }
 
+.panes-fallback {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+.mobile-pane-tabs {
+  display: none;
+}
+
 .pane {
   display: flex;
   flex-direction: column;
@@ -433,4 +473,79 @@ button.primary:hover:not(:disabled) {
 .cd-diff-focus {
   outline: 2px solid rgba(37, 99, 235, 0.6);
   border-radius: 2px;
+}
+
+@media (max-width: 900px) {
+  .app-header {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+
+  .file-bar {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .file-button,
+  .file-bar > button.primary {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .toolbar {
+    gap: 8px 12px;
+    padding: 8px 10px;
+  }
+
+  .detail-bar {
+    flex-wrap: wrap;
+    padding: 6px 10px;
+  }
+
+  .detail-texts {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .detail-left,
+  .detail-right {
+    white-space: normal;
+  }
+
+  .mobile-pane-tabs {
+    display: flex;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .mobile-pane-tabs button {
+    flex: 1;
+  }
+
+  .mobile-pane-tabs button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .panes {
+    grid-template-columns: 1fr;
+  }
+
+  .panes--mobile-left .pane[data-side='right'],
+  .panes--mobile-right .pane[data-side='left'] {
+    display: none;
+  }
+
+  .status-bar {
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 10px;
+  }
+
+  .status-message {
+    white-space: normal;
+  }
 }

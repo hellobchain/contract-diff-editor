@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { readParagraphFormats } from './format';
 import {
   compareParagraphFormat,
   formatKey,
-  readParagraphFormats,
   type FormatMap,
   type ParagraphFormat,
   type RunFormat,
-} from './format';
+} from './formatCompare';
 
 const readSample = (name: string): Uint8Array =>
   readFileSync(new URL(`../../samples/${name}`, import.meta.url));

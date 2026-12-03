@@ -1,29 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import type { DocxEditorInstance } from '@docx-editor.dev/core';
-import { PaneEditor } from './components/PaneEditor';
 import type { ChunkKind, DiffChunk, DiffResult } from './diff/types';
 import { computeDiff, toParaInfos } from './diff/engine';
 import { DEFAULT_RULES, type IgnoreRules } from './diff/normalize';
-import { applyDiffHighlights, clearDiffHighlights } from './diff/highlight';
 import { acceptAllChunks, acceptChunkRight, findInsertAnchor } from './diff/accept';
 import { bindScrollSync, findScrollContainer, type ScrollSyncHandle } from './diff/scrollSync';
+import { isBodyBlockId } from './docx/body';
+import type { FormatMap } from './docx/formatCompare';
 import { buildParaIdMap, type ParaIdMap } from './docx/paraIds';
-import { isBodyBlockId, readParagraphFormats, type FormatMap } from './docx/format';
-import { inspectReview, stripRevisions, type ReviewMeta } from './docx/review';
+import type { ReviewMeta } from './docx/review';
+import { LANGS, setLang, t, type I18nKey } from './i18n';
+import { useLang } from './i18nReact';
 
-const KIND_LABEL: Record<ChunkKind, string> = {
-  modified: '修改',
-  added: '新增',
-  deleted: '删除',
+const PaneEditor = lazy(() =>
+  import('./components/PaneEditor').then((module) => ({ default: module.PaneEditor })),
+);
+
+const KIND_KEY: Record<ChunkKind, I18nKey> = {
+  modified: 'kind.modified',
+  added: 'kind.added',
+  deleted: 'kind.deleted',
 };
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 function snippet(text: string | undefined): string {
-  if (!text) return '（空）';
+  if (!text) return t('detail.empty');
   const flat = text.replace(/\s+/g, ' ').trim();
-  if (flat.length === 0) return '（空）';
+  if (flat.length === 0) return t('detail.empty');
   return flat.length > 90 ? `${flat.slice(0, 90)}…` : flat;
 }
 
@@ -38,6 +43,7 @@ function nearestRightBlockId(chunks: readonly DiffChunk[], index: number): strin
 }
 
 export function App() {
+  const lang = useLang();
   const [leftBytes, setLeftBytes] = useState<ArrayBuffer | null>(null);
   const [rightBytes, setRightBytes] = useState<ArrayBuffer | null>(null);
   const [leftName, setLeftName] = useState<string | null>(null);
@@ -50,10 +56,11 @@ export function App() {
   const [diff, setDiff] = useState<DiffResult | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [keptLeft, setKeptLeft] = useState<Set<string>>(() => new Set());
-  const [message, setMessage] = useState('请分别加载旧版与新版合同（.docx）');
+  const [message, setMessage] = useState(() => t('msg.initial'));
   const [busy, setBusy] = useState(false);
   const [paragraphCounts, setParagraphCounts] = useState({ left: 0, right: 0 });
   const [syncEnabled, setSyncEnabled] = useState(false);
+  const [activePane, setActivePane] = useState<'left' | 'right'>('left');
   const [reviewMeta, setReviewMeta] = useState<{ left: ReviewMeta | null; right: ReviewMeta | null }>(
     { left: null, right: null },
   );
@@ -65,6 +72,7 @@ export function App() {
   const recomputeRef = useRef<(announceEmpty?: boolean) => void>(() => {});
   const keptLeftRef = useRef(keptLeft);
   keptLeftRef.current = keptLeft;
+  const firstLangRef = useRef(true);
   const paraIdMapsRef = useRef<{ left: ParaIdMap; right: ParaIdMap }>({
     left: new Map(),
     right: new Map(),
@@ -121,12 +129,26 @@ export function App() {
     });
     setMessage((prev) =>
       announceEmpty && result.chunks.length === 0 && leftParas.length > 0 && rightParas.length > 0
-        ? '两侧文档在当前忽略规则下没有差异'
+        ? t('msg.noDiff')
         : prev,
     );
-  }, [leftEditor, rightEditor, rules]);
+    // The current language participates through t() in computeDiff (format summaries).
+  }, [leftEditor, rightEditor, rules, lang]);
 
   recomputeRef.current = recompute;
+
+  useEffect(() => {
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    document.title = t('app.title');
+  }, [lang]);
+
+  useEffect(() => {
+    if (firstLangRef.current) {
+      firstLangRef.current = false;
+      return;
+    }
+    setMessage(t('msg.langSwitched'));
+  }, [lang]);
 
   useEffect(() => {
     recompute();
@@ -134,16 +156,27 @@ export function App() {
 
   useEffect(() => {
     if (!leftEditor || !rightEditor) return;
-    if (!diff) {
-      clearDiffHighlights(leftEditor);
-      clearDiffHighlights(rightEditor);
-      return;
-    }
-    try {
-      applyDiffHighlights(leftEditor, rightEditor, diff, activeId);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
-    }
+    let cancelled = false;
+    void import('./diff/highlight')
+      .then(({ applyDiffHighlights, clearDiffHighlights }) => {
+        if (cancelled) return;
+        try {
+          if (!diff) {
+            clearDiffHighlights(leftEditor);
+            clearDiffHighlights(rightEditor);
+          } else {
+            applyDiffHighlights(leftEditor, rightEditor, diff, activeId);
+          }
+        } catch (error) {
+          setMessage(error instanceof Error ? error.message : String(error));
+        }
+      })
+      .catch(() => {
+        // Highlighting is best-effort; a failed chunk load leaves the panes usable.
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [diff, activeId, leftEditor, rightEditor]);
 
   useEffect(() => {
@@ -235,22 +268,24 @@ export function App() {
     [diff, activeIndex, keptLeft, goTo],
   );
 
-  const handleAcceptRight = useCallback(() => {
+  const handleAcceptRight = useCallback(async () => {
     if (!leftEditor || !diff || !activeChunk || activeIndex < 0) return;
     if (activeChunk.formatChanged && activeChunk.edits.length === 0) {
-      setMessage('该处仅存在格式差异，暂不支持自动接受，请在 Word 中手动调整');
+      setMessage(t('msg.formatOnly'));
       return;
     }
     setBusy(true);
     try {
-      const outcome = acceptChunkRight(
+      const outcome = await acceptChunkRight(
         leftEditor,
         activeChunk,
         diff.chunks,
         activeIndex,
         paraIdMapsRef.current.left,
       );
-      setMessage(outcome.ok ? outcome.message : `操作失败：${outcome.message}`);
+      setMessage(
+        outcome.ok ? outcome.message : t('msg.acceptFailed', { error: outcome.message }),
+      );
       if (outcome.ok) {
         if (activeChunk.kind !== 'modified') {
           formatMapsRef.current.left = null;
@@ -264,7 +299,11 @@ export function App() {
         recompute(false);
       }
     } catch (error) {
-      setMessage(`操作失败：${error instanceof Error ? error.message : String(error)}`);
+      setMessage(
+        t('msg.acceptFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -277,15 +316,17 @@ export function App() {
       next.add(activeChunk.id);
       return next;
     });
-    setMessage(`已保留左版：${snippet(activeChunk.left?.text ?? activeChunk.right?.text)}`);
+    setMessage(
+      t('msg.kept', { snippet: snippet(activeChunk.left?.text ?? activeChunk.right?.text) }),
+    );
     step(1);
   }, [activeChunk, step]);
 
-  const handleAcceptAll = useCallback(() => {
+  const handleAcceptAll = useCallback(async () => {
     if (!leftEditor || !diff || diff.chunks.length === 0) return;
     setBusy(true);
     try {
-      const outcome = acceptAllChunks(
+      const outcome = await acceptAllChunks(
         leftEditor,
         diff.chunks,
         paraIdMapsRef.current.left,
@@ -297,7 +338,11 @@ export function App() {
       if (outcome.changed) recompute(false);
       setMessage(outcome.message);
     } catch (error) {
-      setMessage(`批量接受失败：${error instanceof Error ? error.message : String(error)}`);
+      setMessage(
+        t('msg.batchFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -306,17 +351,21 @@ export function App() {
   const handleKeepAll = useCallback(() => {
     if (!diff || diff.chunks.length === 0) return;
     setKeptLeft(new Set(diff.chunks.map((chunk) => chunk.id)));
-    setMessage(`已全部保留左版（${diff.chunks.length} 处差异）`);
+    setMessage(t('msg.keptAll', { count: diff.chunks.length }));
   }, [diff]);
 
   const openFile = useCallback(async (side: 'left' | 'right', file: File | null | undefined) => {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.docx')) {
-      setMessage('第一版仅支持 .docx 文件');
+      setMessage(t('msg.onlyDocx'));
       return;
     }
     try {
       const bytes = await file.arrayBuffer();
+      const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
+        import('./docx/review'),
+        import('./docx/format'),
+      ]);
       const meta = inspectReview(bytes);
       const hasRevisions = meta.revisions > 0;
       const formats = hasRevisions ? null : readParagraphFormats(bytes);
@@ -338,21 +387,31 @@ export function App() {
       setDiff(null);
       setActiveId(null);
       setKeptLeft(new Set());
-      const revisionNote = hasRevisions ? '；含修订，按最终稿比对，格式检测已暂停' : '';
-      setMessage(`已加载${side === 'left' ? '左' : '右'}侧文档：${file.name}${revisionNote}`);
+      setMessage(
+        t('msg.loaded', {
+          side: t(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+          name: file.name,
+          note: hasRevisions ? t('msg.revisionNote') : '',
+        }),
+      );
     } catch (error) {
-      setMessage(`读取文件失败：${error instanceof Error ? error.message : String(error)}`);
+      setMessage(
+        t('msg.readFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     }
   }, []);
 
   const handleExport = useCallback(async () => {
     if (!leftEditor) {
-      setMessage('请先加载左侧文档');
+      setMessage(t('msg.needLeft'));
       return;
     }
     setBusy(true);
     try {
       const saved = await leftEditor.save();
+      const { inspectReview, stripRevisions } = await import('./docx/review');
       const cleaned = stripRevisions(saved);
       const bytes = cleaned.bytes;
       const blob = new Blob([bytes.slice().buffer], { type: DOCX_MIME });
@@ -360,23 +419,31 @@ export function App() {
       const link = document.createElement('a');
       link.href = url;
       link.download = leftName
-        ? leftName.replace(/\.docx$/i, '') + '-比对结果.docx'
-        : '比对结果.docx';
+        ? `${leftName.replace(/\.docx$/i, '')}-${t('export.suffix')}.docx`
+        : `${t('export.defaultName')}.docx`;
       link.click();
       URL.revokeObjectURL(url);
       const meta = inspectReview(bytes);
       setReviewMeta((prev) => ({ ...prev, left: meta }));
       const notes: string[] = [];
-      notes.push(cleaned.removed > 0 ? `已接受 ${cleaned.removed} 处修订` : '无修订痕迹');
+      notes.push(
+        cleaned.removed > 0
+          ? t('note.revisionsAccepted', { count: cleaned.removed })
+          : t('note.noRevisions'),
+      );
       if (cleaned.structural > 0) {
-        notes.push(`${cleaned.structural} 处段落/表格结构修订需在 Word 中确认`);
+        notes.push(t('note.structural', { count: cleaned.structural }));
       }
-      if (cleaned.error) notes.push(`修订清理失败：${cleaned.error}`);
-      if (meta.revisions > 0) notes.push(`仍有 ${meta.revisions} 处修订未清理`);
-      if (meta.comments > 0) notes.push(`保留 ${meta.comments} 条批注`);
-      setMessage(`已导出左文档（${notes.join('，')}）`);
+      if (cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
+      if (meta.revisions > 0) notes.push(t('note.remaining', { count: meta.revisions }));
+      if (meta.comments > 0) notes.push(t('note.comments', { count: meta.comments }));
+      setMessage(t('msg.exported', { notes: notes.join(t('note.sep')) }));
     } catch (error) {
-      setMessage(`导出失败：${error instanceof Error ? error.message : String(error)}`);
+      setMessage(
+        t('msg.exportFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -409,21 +476,21 @@ export function App() {
 
   const stats = diff?.stats;
   const activeLabel = activeChunk
-    ? KIND_LABEL[activeChunk.kind] +
-      (activeChunk.sensitiveOnly ? ' · 敏感字段' : '') +
-      (activeChunk.formatChanged ? ' · 格式' : '')
+    ? t(KIND_KEY[activeChunk.kind]) +
+      (activeChunk.sensitiveOnly ? ` · ${t('detail.sensitive')}` : '') +
+      (activeChunk.formatChanged ? ` · ${t('detail.formatTag')}` : '')
     : null;
 
   return (
     <div className="app">
       <header className="app-header">
         <div className="brand">
-          <h1>合同差异性比对</h1>
-          <p>双屏 DOCX 对照 · 差异定位 · 接受/拒绝闭环</p>
+          <h1>{t('app.title')}</h1>
+          <p>{t('app.subtitle')}</p>
         </div>
         <div className="file-bar">
           <label className="file-button">
-            打开旧版（左）
+            {t('file.openLeft')}
             <input
               type="file"
               accept=".docx"
@@ -434,7 +501,7 @@ export function App() {
             />
           </label>
           <label className="file-button">
-            打开新版（右）
+            {t('file.openRight')}
             <input
               type="file"
               accept=".docx"
@@ -445,64 +512,87 @@ export function App() {
             />
           </label>
           <button className="primary" onClick={() => void handleExport()} disabled={!leftEditor || busy}>
-            导出左文档
+            {t('file.exportLeft')}
           </button>
+          <div className="lang-switch" role="group" aria-label={t('app.langTitle')}>
+            {LANGS.map((code) => (
+              <button
+                key={code}
+                className={lang === code ? 'lang-btn lang-btn--active' : 'lang-btn'}
+                onClick={() => setLang(code)}
+                aria-pressed={lang === code}
+                title={t('app.langTitle')}
+              >
+                {code === 'zh' ? '中文' : 'EN'}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
       <div className="toolbar">
         <div className="stats">
-          <span className="chip chip--modified">修改 {stats?.modified ?? 0}</span>
-          <span className="chip chip--added">新增 {stats?.added ?? 0}</span>
-          <span className="chip chip--deleted">删除 {stats?.deleted ?? 0}</span>
-          <span className="chip chip--format">格式 {stats?.formatted ?? 0}</span>
-          <span className="chip">合计 {stats?.total ?? 0}</span>
-          <span className="chip chip--muted">分组 {stats?.groups ?? 0}</span>
-          {keptLeft.size > 0 && <span className="chip chip--kept">已保留左版 {keptLeft.size}</span>}
+          <span className="chip chip--modified">
+            {t('stats.modified', { count: stats?.modified ?? 0 })}
+          </span>
+          <span className="chip chip--added">{t('stats.added', { count: stats?.added ?? 0 })}</span>
+          <span className="chip chip--deleted">
+            {t('stats.deleted', { count: stats?.deleted ?? 0 })}
+          </span>
+          <span className="chip chip--format">
+            {t('stats.formatted', { count: stats?.formatted ?? 0 })}
+          </span>
+          <span className="chip">{t('stats.total', { count: stats?.total ?? 0 })}</span>
+          <span className="chip chip--muted">{t('stats.groups', { count: stats?.groups ?? 0 })}</span>
+          {keptLeft.size > 0 && (
+            <span className="chip chip--kept">{t('stats.kept', { count: keptLeft.size })}</span>
+          )}
         </div>
 
         <div className="nav-group">
           <button onClick={() => step(-1)} disabled={!diff || diff.chunks.length === 0}>
-            上一处
+            {t('nav.prev')}
           </button>
           <span className="nav-count">
-            {diff && activeIndex >= 0 ? `${activeIndex + 1} / ${diff.chunks.length}` : '— / —'}
+            {diff && activeIndex >= 0
+              ? `${activeIndex + 1} / ${diff.chunks.length}`
+              : t('nav.placeholder')}
           </span>
           <button onClick={() => step(1)} disabled={!diff || diff.chunks.length === 0}>
-            下一处
+            {t('nav.next')}
           </button>
         </div>
 
         <div className="action-group">
           <button
             className="primary"
-            onClick={handleAcceptRight}
+            onClick={() => void handleAcceptRight()}
             disabled={!activeChunk || busy}
           >
-            接受右侧
+            {t('action.accept')}
           </button>
           <button
-            onClick={handleAcceptAll}
+            onClick={() => void handleAcceptAll()}
             disabled={!diff || diff.chunks.length === 0 || busy}
-            title="接受所有未保留的文本与结构差异；仅格式差异会跳过"
+            title={t('action.acceptAllTitle')}
           >
-            全部接受
+            {t('action.acceptAll')}
           </button>
           <button onClick={handleKeepLeft} disabled={!activeChunk || busy}>
-            保留左版
+            {t('action.keep')}
           </button>
           <button
             onClick={handleKeepAll}
             disabled={!diff || diff.chunks.length === 0 || busy}
-            title="把所有差异标记为保留左版"
+            title={t('action.keepAllTitle')}
           >
-            全部保留
+            {t('action.keepAll')}
           </button>
           <button
             onClick={() => recomputeRef.current(true)}
             disabled={!leftEditor || !rightEditor}
           >
-            重新比对
+            {t('action.recompute')}
           </button>
         </div>
 
@@ -513,7 +603,7 @@ export function App() {
               checked={rules.whitespace}
               onChange={(event) => updateRule('whitespace', event.target.checked)}
             />
-            忽略空白
+            {t('rules.whitespace')}
           </label>
           <label>
             <input
@@ -521,7 +611,7 @@ export function App() {
               checked={rules.fullwidth}
               onChange={(event) => updateRule('fullwidth', event.target.checked)}
             />
-            忽略全半角
+            {t('rules.fullwidth')}
           </label>
           <label>
             <input
@@ -529,7 +619,7 @@ export function App() {
               checked={rules.dates}
               onChange={(event) => updateRule('dates', event.target.checked)}
             />
-            忽略日期
+            {t('rules.dates')}
           </label>
           <label>
             <input
@@ -537,11 +627,11 @@ export function App() {
               checked={rules.companyNames}
               onChange={(event) => updateRule('companyNames', event.target.checked)}
             />
-            忽略公司名
+            {t('rules.companyNames')}
           </label>
           <input
             className="company-input"
-            placeholder="公司关键词，逗号分隔"
+            placeholder={t('rules.companyPlaceholder')}
             value={companyText}
             onChange={handleCompanyText}
           />
@@ -554,53 +644,79 @@ export function App() {
           <div className="detail-texts">
             {activeChunk.left && (
               <span className="detail-left">
-                <em>左</em> {snippet(activeChunk.left.text)}
+                <em>{t('detail.left')}</em> {snippet(activeChunk.left.text)}
               </span>
             )}
             {activeChunk.right && (
               <span className="detail-right">
-                <em>右</em> {snippet(activeChunk.right.text)}
+                <em>{t('detail.right')}</em> {snippet(activeChunk.right.text)}
               </span>
             )}
             {activeChunk.formatChanged && (
               <span className="detail-format">
-                格式：{activeChunk.formatSummary || '有变更'}
+                {t('detail.formatWith', {
+                  summary: activeChunk.formatSummary || t('detail.formatFallback'),
+                })}
               </span>
             )}
           </div>
         </div>
       )}
 
-      <main className="panes">
-        <PaneEditor
-          title="旧版合同"
-          hint="点击“打开旧版（左）”载入 DOCX"
-          fileName={leftName}
-          bytes={leftBytes}
-          documentKey={docKeys.left}
-          paneRef={leftPaneRef}
-          reviewMeta={reviewMeta.left}
-          onInstance={handleLeftInstance}
-          onChanged={scheduleRecompute}
-        />
-        <PaneEditor
-          title="新版合同"
-          hint="点击“打开新版（右）”载入 DOCX"
-          fileName={rightName}
-          bytes={rightBytes}
-          documentKey={docKeys.right}
-          paneRef={rightPaneRef}
-          reviewMeta={reviewMeta.right}
-          onInstance={handleRightInstance}
-          onChanged={scheduleRecompute}
-        />
+      <div className="mobile-pane-tabs" role="group" aria-label={t('mobile.tabsTitle')}>
+        <button
+          className={activePane === 'left' ? 'active' : ''}
+          onClick={() => setActivePane('left')}
+          aria-pressed={activePane === 'left'}
+        >
+          {t('mobile.left')}
+        </button>
+        <button
+          className={activePane === 'right' ? 'active' : ''}
+          onClick={() => setActivePane('right')}
+          aria-pressed={activePane === 'right'}
+        >
+          {t('mobile.right')}
+        </button>
+      </div>
+
+      <main className={`panes panes--mobile-${activePane}`}>
+        <Suspense fallback={<div className="panes-fallback">{t('pane.editorLoading')}</div>}>
+          <PaneEditor
+            side="left"
+            title={t('pane.leftTitle')}
+            hint={t('pane.leftHint')}
+            fileName={leftName}
+            bytes={leftBytes}
+            documentKey={docKeys.left}
+            paneRef={leftPaneRef}
+            reviewMeta={reviewMeta.left}
+            onInstance={handleLeftInstance}
+            onChanged={scheduleRecompute}
+          />
+          <PaneEditor
+            side="right"
+            title={t('pane.rightTitle')}
+            hint={t('pane.rightHint')}
+            fileName={rightName}
+            bytes={rightBytes}
+            documentKey={docKeys.right}
+            paneRef={rightPaneRef}
+            reviewMeta={reviewMeta.right}
+            onInstance={handleRightInstance}
+            onChanged={scheduleRecompute}
+          />
+        </Suspense>
       </main>
 
       <footer className="status-bar">
         <span className="status-message">{message}</span>
         <span className="status-meta">
-          段落：左 {paragraphCounts.left} · 右 {paragraphCounts.right} · 滚动同步
-          {syncEnabled ? '已启用' : '待启用'}
+          {t('status.paragraphs', {
+            left: paragraphCounts.left,
+            right: paragraphCounts.right,
+            state: syncEnabled ? t('status.syncOn') : t('status.syncOff'),
+          })}
         </span>
       </footer>
     </div>

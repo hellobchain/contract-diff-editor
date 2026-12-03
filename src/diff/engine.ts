@@ -4,8 +4,8 @@ import { DEFAULT_RULES, normalizeText } from './normalize';
 import { buildSections, hashText } from './clause';
 import { alignParagraphs, pairSections } from './pairing';
 import { diffParagraphs } from './wordDiff';
-import type { FormatMap, ParagraphFormat } from '../docx/format';
-import { compareParagraphFormat, paragraphFormatsEqual } from '../docx/format';
+import type { FormatMap, ParagraphFormat } from '../docx/formatCompare';
+import { compareParagraphFormat, paragraphFormatsEqual } from '../docx/formatCompare';
 
 export interface DiffFormats {
   left: FormatMap;
