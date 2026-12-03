@@ -18,6 +18,8 @@ function chunk(kind: ChunkKind, leftId?: string, rightId?: string): DiffChunk {
     rightSensitive: [],
     edits: [],
     sensitiveOnly: false,
+    formatChanged: false,
+    formatSummary: '',
   };
 }
 

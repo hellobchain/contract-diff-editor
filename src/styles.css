@@ -167,6 +167,12 @@ button.primary:hover:not(:disabled) {
   color: var(--muted);
 }
 
+.chip--format {
+  background: #e0e7ff;
+  border-color: #c7d2fe;
+  color: #3730a3;
+}
+
 .chip--kept {
   background: #e0e7ff;
   border-color: #c7d2fe;
@@ -262,6 +268,12 @@ button.primary:hover:not(:disabled) {
   font-style: normal;
   opacity: 0.55;
   margin-right: 3px;
+}
+
+.detail-format {
+  white-space: nowrap;
+  color: #3730a3;
+  font-weight: 600;
 }
 
 .panes {
@@ -402,6 +414,11 @@ button.primary:hover:not(:disabled) {
 .cd-diff-sensitive {
   font-weight: 700;
   text-decoration: underline wavy rgba(217, 119, 6, 0.9);
+}
+
+.cd-diff-format {
+  text-decoration: underline dotted rgba(37, 99, 235, 0.9);
+  text-underline-offset: 3px;
 }
 
 .cd-diff-focus {

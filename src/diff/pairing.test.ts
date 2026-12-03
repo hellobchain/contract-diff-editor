@@ -41,6 +41,18 @@ describe('alignParagraphs', () => {
     const types = steps.map((step) => step.type).sort();
     expect(types).toEqual(['left', 'right']);
   });
+
+  it('pairs short table cell values by structural block path', () => {
+    const path = '/word/document.xml#0.0.6.3.1.1';
+    const steps = alignParagraphs([para(path, '10', 0)], [para(path, '12', 0)], DEFAULT_RULES);
+    expect(steps.map((step) => step.type)).toEqual(['pair']);
+  });
+
+  it('does not structurally pair unrelated short top-level paragraphs', () => {
+    const path = '/word/document.xml#0.0.9';
+    const steps = alignParagraphs([para(path, '10', 0)], [para(path, '12', 0)], DEFAULT_RULES);
+    expect(steps.map((step) => step.type).sort()).toEqual(['left', 'right']);
+  });
 });
 
 describe('pairSections', () => {

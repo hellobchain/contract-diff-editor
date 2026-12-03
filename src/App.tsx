@@ -9,6 +9,7 @@ import { applyDiffHighlights, clearDiffHighlights } from './diff/highlight';
 import { acceptChunkRight, findInsertAnchor } from './diff/accept';
 import { bindScrollSync, findScrollContainer, type ScrollSyncHandle } from './diff/scrollSync';
 import { buildParaIdMap, type ParaIdMap } from './docx/paraIds';
+import { isBodyBlockId, readParagraphFormats, type FormatMap } from './docx/format';
 
 const KIND_LABEL: Record<ChunkKind, string> = {
   modified: '修改',
@@ -64,6 +65,10 @@ export function App() {
     left: new Map(),
     right: new Map(),
   });
+  const formatMapsRef = useRef<{ left: FormatMap | null; right: FormatMap | null }>({
+    left: null,
+    right: null,
+  });
 
   const activeChunk = useMemo(() => {
     if (!diff || !activeId) return null;
@@ -81,14 +86,24 @@ export function App() {
       paraIdMapsRef.current = { left: new Map(), right: new Map() };
       return;
     }
-    const leftParas = toParaInfos(leftEditor.getParagraphs());
-    const rightParas = toParaInfos(rightEditor.getParagraphs());
+    const leftParas = toParaInfos(
+      leftEditor.getParagraphs().filter((para) => isBodyBlockId(para.blockId)),
+    );
+    const rightParas = toParaInfos(
+      rightEditor.getParagraphs().filter((para) => isBodyBlockId(para.blockId)),
+    );
     setParagraphCounts({ left: leftParas.length, right: rightParas.length });
     paraIdMapsRef.current = {
       left: buildParaIdMap(leftEditor, leftParas),
       right: buildParaIdMap(rightEditor, rightParas),
     };
-    const result = computeDiff(leftParas, rightParas, rules);
+    const formats = formatMapsRef.current;
+    const result = computeDiff(
+      leftParas,
+      rightParas,
+      rules,
+      formats.left && formats.right ? { left: formats.left, right: formats.right } : undefined,
+    );
     setDiff(result);
     setKeptLeft((prev) => {
       const alive = new Set(result.chunks.map((chunk) => chunk.id));
@@ -146,6 +161,16 @@ export function App() {
     },
     [],
   );
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    (window as unknown as { __cd?: unknown }).__cd = {
+      left: leftEditor,
+      right: rightEditor,
+      paraIds: paraIdMapsRef.current,
+      diff,
+    };
+  }, [leftEditor, rightEditor, diff]);
 
   const scheduleRecompute = useCallback(() => {
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
@@ -206,6 +231,10 @@ export function App() {
 
   const handleAcceptRight = useCallback(() => {
     if (!leftEditor || !diff || !activeChunk || activeIndex < 0) return;
+    if (activeChunk.formatChanged && activeChunk.edits.length === 0) {
+      setMessage('该处仅存在格式差异，暂不支持自动接受，请在 Word 中手动调整');
+      return;
+    }
     setBusy(true);
     try {
       const outcome = acceptChunkRight(
@@ -217,6 +246,9 @@ export function App() {
       );
       setMessage(outcome.ok ? outcome.message : `操作失败：${outcome.message}`);
       if (outcome.ok) {
+        if (activeChunk.kind !== 'modified') {
+          formatMapsRef.current.left = null;
+        }
         setKeptLeft((prev) => {
           if (!prev.has(activeChunk.id)) return prev;
           const next = new Set(prev);
@@ -251,16 +283,19 @@ export function App() {
     }
     try {
       const bytes = await file.arrayBuffer();
+      const formats = readParagraphFormats(bytes);
       if (side === 'left') {
         setLeftBytes(bytes);
         setLeftName(file.name);
         setLeftEditor(null);
         setDocKeys((prev) => ({ ...prev, left: prev.left + 1 }));
+        formatMapsRef.current.left = formats;
       } else {
         setRightBytes(bytes);
         setRightName(file.name);
         setRightEditor(null);
         setDocKeys((prev) => ({ ...prev, right: prev.right + 1 }));
+        formatMapsRef.current.right = formats;
       }
       setDiff(null);
       setActiveId(null);
@@ -315,7 +350,9 @@ export function App() {
 
   const stats = diff?.stats;
   const activeLabel = activeChunk
-    ? KIND_LABEL[activeChunk.kind] + (activeChunk.sensitiveOnly ? ' · 敏感字段' : '')
+    ? KIND_LABEL[activeChunk.kind] +
+      (activeChunk.sensitiveOnly ? ' · 敏感字段' : '') +
+      (activeChunk.formatChanged ? ' · 格式' : '')
     : null;
 
   return (
@@ -359,6 +396,7 @@ export function App() {
           <span className="chip chip--modified">修改 {stats?.modified ?? 0}</span>
           <span className="chip chip--added">新增 {stats?.added ?? 0}</span>
           <span className="chip chip--deleted">删除 {stats?.deleted ?? 0}</span>
+          <span className="chip chip--format">格式 {stats?.formatted ?? 0}</span>
           <span className="chip">合计 {stats?.total ?? 0}</span>
           <span className="chip chip--muted">分组 {stats?.groups ?? 0}</span>
           {keptLeft.size > 0 && <span className="chip chip--kept">已保留左版 {keptLeft.size}</span>}
@@ -446,6 +484,11 @@ export function App() {
             {activeChunk.right && (
               <span className="detail-right">
                 <em>右</em> {snippet(activeChunk.right.text)}
+              </span>
+            )}
+            {activeChunk.formatChanged && (
+              <span className="detail-format">
+                格式：{activeChunk.formatSummary || '有变更'}
               </span>
             )}
           </div>

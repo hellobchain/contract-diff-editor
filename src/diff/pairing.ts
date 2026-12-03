@@ -26,6 +26,29 @@ export function textSimilarity(a: string, b: string, rules: IgnoreRules): number
   return stringSimilarity(na.slice(0, SIM_SLICE), nb.slice(0, SIM_SLICE));
 }
 
+const TABLE_CELL_MIN_DEPTH = 6;
+
+function isTableCellBlock(blockId: string): boolean {
+  const hash = blockId.indexOf('#');
+  if (hash < 0) return false;
+  const segments = blockId.slice(hash + 1).split('.');
+  if (segments.length < TABLE_CELL_MIN_DEPTH) return false;
+  return segments.every((segment) => /^\d+$/.test(segment));
+}
+
+/**
+ * Table cells often hold a single short value ("10" vs "12"), where character
+ * similarity is zero even though the two documents agree on the cell's position.
+ * Falling back to the structural path keeps those cells pairable.
+ */
+function pairSimilarity(left: ParaInfo, right: ParaInfo, rules: IgnoreRules): number {
+  const sim = textSimilarity(left.text, right.text, rules);
+  if (left.blockId === right.blockId && isTableCellBlock(left.blockId)) {
+    return Math.max(sim, 0.35);
+  }
+  return sim;
+}
+
 function pairThreshold(sim: number): boolean {
   return sim >= 0.2;
 }
@@ -39,7 +62,7 @@ function alignGreedy(
   let i = 0;
   let j = 0;
   while (i < left.length && j < right.length) {
-    const sim = textSimilarity(left[i].text, right[j].text, rules);
+    const sim = pairSimilarity(left[i], right[j], rules);
     if (pairThreshold(sim)) {
       steps.push({ type: 'pair', left: left[i], right: right[j] });
       i++;
@@ -49,7 +72,7 @@ function alignGreedy(
     let bestRightAhead = 0;
     let bestRightScore = 0;
     for (let k = 1; k <= 4 && j + k < right.length; k++) {
-      const score = textSimilarity(left[i].text, right[j + k].text, rules);
+      const score = pairSimilarity(left[i], right[j + k], rules);
       if (score > bestRightScore) {
         bestRightScore = score;
         bestRightAhead = k;
@@ -58,7 +81,7 @@ function alignGreedy(
     let bestLeftAhead = 0;
     let bestLeftScore = 0;
     for (let k = 1; k <= 4 && i + k < left.length; k++) {
-      const score = textSimilarity(left[i + k].text, right[j].text, rules);
+      const score = pairSimilarity(left[i + k], right[j], rules);
       if (score > bestLeftScore) {
         bestLeftScore = score;
         bestLeftAhead = k;
@@ -100,7 +123,7 @@ export function alignParagraphs(
   const sims: number[][] = Array.from({ length: n }, () => new Array<number>(m).fill(0));
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < m; j++) {
-      sims[i][j] = textSimilarity(left[i].text, right[j].text, rules);
+      sims[i][j] = pairSimilarity(left[i], right[j], rules);
     }
   }
 

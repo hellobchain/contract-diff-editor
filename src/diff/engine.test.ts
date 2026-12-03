@@ -3,12 +3,30 @@ import type { ParaInfo } from './types';
 import { DEFAULT_RULES } from './normalize';
 import type { IgnoreRules } from './normalize';
 import { computeDiff, toParaInfos } from './engine';
+import type { ParagraphFormat, RunFormat } from '../docx/format';
 
 const para = (blockId: string, text: string, index: number): ParaInfo => ({
   blockId,
   text,
   index,
 });
+
+const run = (overrides: Partial<RunFormat> = {}): RunFormat => ({
+  bold: false,
+  italic: false,
+  underline: false,
+  strike: false,
+  sizePt: null,
+  font: null,
+  ...overrides,
+});
+
+const format = (
+  blockId: string,
+  text: string,
+  runs: RunFormat[],
+  styleId: string | null = null,
+): ParagraphFormat => ({ blockId, text, runs, styleId });
 
 const leftParas: ParaInfo[] = [
   para('l0', '本合同由甲乙双方于 2024 年 1 月 1 日签订。', 0),
@@ -99,6 +117,71 @@ describe('computeDiff', () => {
       group.chunks.some((chunk) => chunk.kind === 'added'),
     );
     expect(addedGroup?.chunks).toHaveLength(2);
+  });
+
+  it('cancels identical paragraphs that only moved between sections', () => {
+    const moved = computeDiff(
+      [
+        para('l1', '第一条 定义', 0),
+        para('l2', '共同适用的定义条款。', 1),
+        para('l3', '第二条 付款', 2),
+        para('l4', '付款方式为转账。', 3),
+      ],
+      [
+        para('r1', '第一条 定义', 0),
+        para('r3', '第二条 付款', 1),
+        para('r4', '付款方式为转账。', 2),
+        para('r2', '共同适用的定义条款。', 3),
+      ],
+      DEFAULT_RULES,
+    );
+    expect(moved.chunks).toHaveLength(0);
+    expect(moved.leftToRight.get('l2')).toBe('r2');
+    expect(moved.rightToLeft.get('r2')).toBe('l2');
+  });
+
+  it('reports format-only changes when format maps are provided', () => {
+    const formats = {
+      left: new Map([
+        ['a', format('a', '特别约定', [run({ sizePt: 11 })])],
+      ]),
+      right: new Map([
+        ['b', format('b', '特别约定', [run({ bold: true, sizePt: 13 })])],
+      ]),
+    };
+    const res = computeDiff(
+      [para('a', '特别约定', 0)],
+      [para('b', '特别约定', 0)],
+      DEFAULT_RULES,
+      formats,
+    );
+    expect(res.chunks).toHaveLength(1);
+    const chunk = res.chunks[0];
+    expect(chunk.kind).toBe('modified');
+    expect(chunk.edits).toHaveLength(0);
+    expect(chunk.formatChanged).toBe(true);
+    expect(chunk.formatSummary).toContain('加粗');
+    expect(chunk.formatSummary).toContain('字号');
+    expect(res.stats.formatted).toBe(1);
+  });
+
+  it('marks text changes that also changed formatting', () => {
+    const formats = {
+      left: new Map([['a', format('a', '甲方应在30日内付款。', [run()])]]),
+      right: new Map([
+        ['b', format('b', '甲方应在45日内付款。', [run({ bold: true, sizePt: 12 })])],
+      ]),
+    };
+    const res = computeDiff(
+      [para('a', '甲方应在30日内付款。', 0)],
+      [para('b', '甲方应在45日内付款。', 0)],
+      DEFAULT_RULES,
+      formats,
+    );
+    expect(res.chunks).toHaveLength(1);
+    expect(res.chunks[0].edits.length).toBeGreaterThan(0);
+    expect(res.chunks[0].formatChanged).toBe(true);
+    expect(res.chunks[0].formatSummary).toContain('加粗');
   });
 });
 

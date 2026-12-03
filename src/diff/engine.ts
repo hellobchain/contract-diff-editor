@@ -1,9 +1,16 @@
 import type { DiffChunk, DiffGroup, DiffResult, ParaInfo } from './types';
 import type { IgnoreRules } from './normalize';
-import { DEFAULT_RULES } from './normalize';
+import { DEFAULT_RULES, normalizeText } from './normalize';
 import { buildSections, hashText } from './clause';
 import { alignParagraphs, pairSections } from './pairing';
 import { diffParagraphs } from './wordDiff';
+import type { FormatMap, ParagraphFormat } from '../docx/format';
+import { compareParagraphFormat, paragraphFormatsEqual } from '../docx/format';
+
+export interface DiffFormats {
+  left: FormatMap;
+  right: FormatMap;
+}
 
 function chunkId(kind: string, left: ParaInfo | undefined, right: ParaInfo | undefined): string {
   return [
@@ -15,10 +22,80 @@ function chunkId(kind: string, left: ParaInfo | undefined, right: ParaInfo | und
   ].join(':');
 }
 
+function formatEntry(
+  formats: DiffFormats | undefined,
+  side: 'left' | 'right',
+  para: ParaInfo,
+): ParagraphFormat | undefined {
+  return formats?.[side].get(para.blockId);
+}
+
+function pairFormatSummary(
+  formats: DiffFormats | undefined,
+  left: ParaInfo,
+  right: ParaInfo,
+): string | null {
+  if (!formats) return null;
+  const leftFormat = formatEntry(formats, 'left', left);
+  const rightFormat = formatEntry(formats, 'right', right);
+  if (!leftFormat || !rightFormat) return null;
+  return compareParagraphFormat(leftFormat, rightFormat);
+}
+
+/**
+ * A clause that only moved between sections shows up as one deletion and one
+ * addition with identical text. Match those up so movement is not reported as
+ * content loss, unless the formatting changed along the way.
+ */
+function dropMovedParagraphs(
+  chunks: DiffChunk[],
+  groups: DiffGroup[],
+  rules: IgnoreRules,
+  formats: DiffFormats | undefined,
+  leftToRight: Map<string, string>,
+  rightToLeft: Map<string, string>,
+): void {
+  const consumed = new Set<DiffChunk>();
+  const removed = new Set<DiffChunk>();
+  const additions = chunks.filter(
+    (chunk) =>
+      chunk.kind === 'added' && chunk.right && normalizeText(chunk.right.text, rules).length > 0,
+  );
+
+  for (const deleted of chunks) {
+    if (deleted.kind !== 'deleted' || !deleted.left) continue;
+    const norm = normalizeText(deleted.left.text, rules);
+    if (norm.length === 0) continue;
+    const match = additions.find((candidate) => {
+      if (consumed.has(candidate) || !candidate.right) return false;
+      if (normalizeText(candidate.right.text, rules) !== norm) return false;
+      if (!formats) return true;
+      const leftFormat = formatEntry(formats, 'left', deleted.left!);
+      const rightFormat = formatEntry(formats, 'right', candidate.right);
+      if (!leftFormat || !rightFormat) return true;
+      return paragraphFormatsEqual(leftFormat, rightFormat);
+    });
+    if (!match || !match.right) continue;
+    consumed.add(match);
+    removed.add(deleted);
+    removed.add(match);
+    leftToRight.set(deleted.left.blockId, match.right.blockId);
+    rightToLeft.set(match.right.blockId, deleted.left.blockId);
+  }
+
+  if (removed.size === 0) return;
+  chunks.splice(0, chunks.length, ...chunks.filter((chunk) => !removed.has(chunk)));
+  const keptGroups = groups
+    .map((group) => ({ chunks: group.chunks.filter((chunk) => !removed.has(chunk)) }))
+    .filter((group) => group.chunks.length > 0);
+  groups.splice(0, groups.length, ...keptGroups);
+}
+
 export function computeDiff(
   leftParagraphs: readonly ParaInfo[],
   rightParagraphs: readonly ParaInfo[],
   rules: IgnoreRules = DEFAULT_RULES,
+  formats?: DiffFormats,
 ): DiffResult {
   const leftSections = buildSections(leftParagraphs);
   const rightSections = buildSections(rightParagraphs);
@@ -50,7 +127,8 @@ export function computeDiff(
           leftToRight.set(step.left.blockId, step.right.blockId);
           rightToLeft.set(step.right.blockId, step.left.blockId);
           const diff = diffParagraphs(step.left.text, step.right.text, rules);
-          if (!diff.kept) {
+          const formatSummary = pairFormatSummary(formats, step.left, step.right);
+          if (!diff.kept && formatSummary === null) {
             flushGroup();
             continue;
           }
@@ -65,6 +143,8 @@ export function computeDiff(
             rightSensitive: diff.rightSensitive,
             edits: diff.edits,
             sensitiveOnly: diff.sensitiveOnly,
+            formatChanged: formatSummary !== null,
+            formatSummary: formatSummary ?? '',
           });
         } else if (step.type === 'left') {
           pushChunk({
@@ -79,6 +159,8 @@ export function computeDiff(
             rightSensitive: [],
             edits: [],
             sensitiveOnly: false,
+            formatChanged: false,
+            formatSummary: '',
           });
         } else {
           pushChunk({
@@ -93,6 +175,8 @@ export function computeDiff(
             rightSensitive: [],
             edits: [],
             sensitiveOnly: false,
+            formatChanged: false,
+            formatSummary: '',
           });
         }
       }
@@ -109,6 +193,8 @@ export function computeDiff(
           rightSensitive: [],
           edits: [],
           sensitiveOnly: false,
+          formatChanged: false,
+          formatSummary: '',
         });
       }
       flushGroup();
@@ -124,6 +210,8 @@ export function computeDiff(
           rightSensitive: [],
           edits: [],
           sensitiveOnly: false,
+          formatChanged: false,
+          formatSummary: '',
         });
       }
       flushGroup();
@@ -131,10 +219,13 @@ export function computeDiff(
   }
   flushGroup();
 
+  dropMovedParagraphs(chunks, groups, rules, formats, leftToRight, rightToLeft);
+
   const stats = {
     modified: chunks.filter((chunk) => chunk.kind === 'modified').length,
     added: chunks.filter((chunk) => chunk.kind === 'added').length,
     deleted: chunks.filter((chunk) => chunk.kind === 'deleted').length,
+    formatted: chunks.filter((chunk) => chunk.formatChanged).length,
     total: chunks.length,
     groups: groups.length,
   };

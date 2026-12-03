@@ -9,6 +9,7 @@ const COLORS = {
   blockStrongAdd: 'rgba(22, 163, 74, 0.16)',
   inlineDel: 'rgba(220, 38, 38, 0.32)',
   inlineAdd: 'rgba(22, 163, 74, 0.30)',
+  format: 'rgba(37, 99, 235, 0.20)',
   sensitive: 'rgba(245, 158, 11, 0.45)',
   focus: 'rgba(37, 99, 235, 0.28)',
 };
@@ -20,6 +21,7 @@ const SETS = {
   blockStrongAdd: 'diff-blk-add-strong',
   inlineDel: 'diff-inl-del',
   inlineAdd: 'diff-inl-add',
+  format: 'diff-format',
   sensitive: 'diff-sens',
   focus: 'diff-focus',
 };
@@ -28,6 +30,7 @@ interface Sets {
   blockLight: HighlightRange[];
   blockStrong: HighlightRange[];
   inline: HighlightRange[];
+  format: HighlightRange[];
   sensitive: HighlightRange[];
   focus: HighlightRange[];
 }
@@ -36,6 +39,7 @@ const emptySets = (): Sets => ({
   blockLight: [],
   blockStrong: [],
   inline: [],
+  format: [],
   sensitive: [],
   focus: [],
 });
@@ -100,6 +104,16 @@ function collectSide(
     if (marked) sets.sensitive.push(marked);
   }
 
+  if (chunk.formatChanged) {
+    const full = fullRange(para.blockId, text);
+    if (full) {
+      sets.format.push({
+        ...full,
+        description: chunk.formatSummary ? `格式变更：${chunk.formatSummary}` : '格式变更',
+      });
+    }
+  }
+
   if (active) {
     const full = fullRange(para.blockId, text);
     if (full) sets.focus.push(full);
@@ -122,6 +136,11 @@ function applySets(editor: Editor, sets: Sets, additions: boolean): void {
     color: additions ? COLORS.inlineAdd : COLORS.inlineDel,
     priority: 40,
     className: additions ? 'cd-diff-inline-add' : 'cd-diff-inline-del',
+  });
+  editor.setHighlights(SETS.format, sets.format, {
+    color: COLORS.format,
+    priority: 60,
+    className: 'cd-diff-format',
   });
   editor.setHighlights(SETS.sensitive, sets.sensitive, {
     color: COLORS.sensitive,

@@ -34,6 +34,8 @@ export interface DiffChunk {
   rightSensitive: SensitiveMark[];
   edits: ChunkEdit[];
   sensitiveOnly: boolean;
+  formatChanged: boolean;
+  formatSummary: string;
 }
 
 export interface DiffGroup {
@@ -44,6 +46,7 @@ export interface DiffStats {
   modified: number;
   added: number;
   deleted: number;
+  formatted: number;
   total: number;
   groups: number;
 }
