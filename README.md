@@ -53,6 +53,38 @@ E2E 使用系统 Chrome。可通过环境变量指定：
 
 E2E 覆盖：双屏加载、统计口径、页眉页脚过滤、移动段落抵消、表格短数值配对、格式差异、导航滚动、接受右侧、格式差异拒绝自动接受、DOCX 导出无控制台错误。
 
+## 构建与部署
+
+### 本地脚本（Windows / Linux）
+
+| 用途 | Windows | Linux/macOS |
+| --- | --- | --- |
+| 安装依赖并构建（输出 `dist/`） | `scripts\build.bat` | `./scripts/build.sh` |
+| 启动开发服务器（默认 `127.0.0.1:5173`） | `scripts\run.bat` | `./scripts/run.sh` |
+| 预览构建产物（默认 `127.0.0.1:4173`） | `scripts\run.bat preview` | `./scripts/run.sh preview` |
+
+`APP_HOST` / `APP_PORT` 可覆盖监听地址与端口。Linux 首次使用先 `chmod +x scripts/*.sh`。
+
+### Docker
+
+多阶段构建：Node 22 安装依赖并构建，nginx 托管静态产物，内置 `/healthz` 健康检查。
+
+| 用途 | Windows | Linux/macOS |
+| --- | --- | --- |
+| 构建镜像 | `scripts\docker-build.bat` | `./scripts/docker-build.sh` |
+| 启动容器（默认 8080） | `scripts\docker-run.bat` | `./scripts/docker-run.sh` |
+
+`IMAGE` / `APP_PORT` / `CONTAINER_NAME` 可覆盖镜像名、主机端口、容器名。容器同名时会提示先 `docker rm -f`。
+
+### Docker Compose
+
+| 用途 | Windows | Linux/macOS |
+| --- | --- | --- |
+| 构建并启动 | `scripts\compose-up.bat` | `./scripts/compose-up.sh` |
+| 停止并移除 | `scripts\compose-down.bat` | `./scripts/compose-down.sh` |
+
+端口通过 `APP_PORT` 配置（默认 8080）：`APP_PORT=9090 ./scripts/compose-up.sh`。
+
 ## 样例文件
 
 `samples/` 下提供了复杂回归样例：
@@ -85,6 +117,10 @@ src/
     automation.ts
 e2e/run-e2e.mjs        # Playwright E2E
 samples/               # 复杂合同样例与生成脚本
+scripts/               # Windows / Linux 构建、运行、Docker 脚本
+Dockerfile             # 多阶段构建：Node 构建 + nginx 托管
+docker-compose.yml     # 单服务 Compose 部署
+deploy/nginx.conf      # SPA 回退、gzip、静态资源长缓存
 ```
 
 ## 实现边界与已知限制

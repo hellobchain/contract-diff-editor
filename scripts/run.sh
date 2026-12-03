@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Local runner: no argument starts the dev server; "preview" serves dist/.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+MODE="${1:-dev}"
+HOST="${APP_HOST:-127.0.0.1}"
+
+command -v node >/dev/null 2>&1 || { echo "[ERROR] node not found."; exit 1; }
+
+if [ ! -d node_modules ]; then
+  echo "node_modules not found, installing dependencies..."
+  npm ci --no-audit --no-fund
+fi
+
+if [ "$MODE" = "preview" ]; then
+  [ -d dist ] || { echo "[ERROR] dist/ not found. Run scripts/build.sh first."; exit 1; }
+  PORT="${APP_PORT:-4173}"
+  echo "Preview server: http://${HOST}:${PORT}"
+  exec npm run preview -- --host "$HOST" --port "$PORT"
+fi
+
+if [ "$MODE" != "dev" ]; then
+  echo "Usage: scripts/run.sh [dev|preview]"
+  exit 1
+fi
+
+PORT="${APP_PORT:-5173}"
+echo "Dev server: http://${HOST}:${PORT}"
+exec npm run dev -- --host "$HOST" --port "$PORT"
