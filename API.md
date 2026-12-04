@@ -1,0 +1,253 @@
+# 服务端 HTTP API
+
+`server/` 是一个 Node 原生 `http` 单进程服务，托管 `dist/` 静态产物并暴露比对与文档持久化接口。所有接口均无鉴权，仅面向内网调用方。
+
+## 启动
+
+```bash
+npm run build          # 产出 dist/
+npm run server         # 默认 http://0.0.0.0:8080
+```
+
+要求 Node ≥ 22.18（服务端直接运行 TypeScript 源码，无需构建）。
+
+### 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `APP_HOST` | `0.0.0.0` | 监听地址 |
+| `APP_PORT` | `8080` | 监听端口 |
+| `TASKS_DIR` | `./tasks` | 比对任务目录 |
+| `DOCS_DIR` | `./docs` | 文档持久化目录 |
+| `DIST_DIR` | `./dist` | 静态产物目录 |
+| `MAX_UPLOAD_BYTES` | `67108864`（64 MiB） | 单次上传内容上限 |
+
+## 端点一览
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /healthz` | 健康检查 |
+| `POST /api/tasks` | 提交比对任务 |
+| `GET /api/tasks/:id` | 查询任务状态 |
+| `GET /api/tasks/:id/result` | 获取差异结果 |
+| `DELETE /api/tasks/:id` | 删除任务 |
+| `GET /api/docs/:side` | 获取某侧已保存文档 |
+| `POST /api/docs/:side` | 保存某侧文档 |
+| `DELETE /api/docs/:side` | 清除某侧文档 |
+
+错误响应统一为 `{ "error": "说明" }`。常见状态码：`400`（缺文件、非 DOCX、`rules` 非 JSON）、`404`（未知任务/接口/文档）、`405`（方法不符）、`409`（结果未就绪 / 删除进行中的任务）、`413`（超过上传上限）、`415`（非 multipart）。
+
+---
+
+## 健康检查
+
+### `GET /healthz`
+
+返回服务存活状态。
+
+**响应 `200`**
+
+```json
+{ "status": "ok" }
+```
+
+---
+
+## 比对任务
+
+面向外部系统的只读比对服务：提交两份 DOCX 得到任务号，轮询状态，就绪后取差异结果。前端仍使用浏览器内比对，不依赖该接口。
+
+### `POST /api/tasks`
+
+提交比对任务。
+
+**请求**：`multipart/form-data`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `left` | 是 | 旧版 `.docx` 文件 |
+| `right` | 是 | 新版 `.docx` 文件 |
+| `rules` | 否 | JSON 字符串，忽略规则 |
+| `includeHeadersFooters` | 否 | `true`/`false`，是否纳入页眉页脚比对 |
+
+`rules` 字段与界面一致：`{ whitespace, fullwidth, dates, companyNames, companyKeywords[] }`，缺省取界面默认值（`whitespace`、`fullwidth` 为 `true`，其余为 `false`）。
+
+**响应 `201`**
+
+```json
+{
+  "taskId": "…",
+  "status": "queued",
+  "createdAt": "2026-12-04T09:00:00.000Z",
+  "statusUrl": "/api/tasks/<taskId>",
+  "resultUrl": "/api/tasks/<taskId>/result"
+}
+```
+
+**错误**：`400`（缺 `left`/`right`、非 DOCX、`rules` 非 JSON）、`413`（超上限）、`415`（非 multipart）。
+
+### `GET /api/tasks/:id`
+
+查询任务状态。
+
+**响应 `200`**
+
+```json
+{
+  "taskId": "…",
+  "status": "queued",        // queued | running | succeeded | failed
+  "createdAt": "…",
+  "startedAt": "…",          // 可选
+  "finishedAt": "…",         // 可选
+  "error": "…"               // 可选，仅 failed
+}
+```
+
+**错误**：`404`（任务不存在）。
+
+### `GET /api/tasks/:id/result`
+
+获取差异结果（JSON）。任务未成功时返回 `409`。
+
+**响应 `200`**：见下方「结果结构」。
+
+**错误**：`404`（任务不存在）、`409`（任务状态非 `succeeded`）、`500`（结果文件缺失）。
+
+### `DELETE /api/tasks/:id`
+
+删除任务目录。排队或执行中返回 `409`。
+
+**响应 `204`**（无 body）。
+
+**错误**：`404`（任务不存在）、`409`（任务正在排队或执行中）。
+
+### 结果结构
+
+```jsonc
+{
+  "taskId": "…",
+  "generatedAt": "2026-12-04T09:00:00.000Z",
+  "rules": { "whitespace": true, "fullwidth": true, "dates": false, "companyNames": false, "companyKeywords": [] },
+  "includeHeadersFooters": false,
+  "formatDetectionPaused": false,        // 任一侧含修订时为 true，此时不做格式比对
+  "left": { "fileName": "old.docx", "paragraphs": 879, "revisions": 0, "comments": 0 },
+  "right": { "fileName": "new.docx", "paragraphs": 878, "revisions": 0, "comments": 0 },
+  "similarity": { "ratio": 0.9812, "leftChars": 41234, "rightChars": 41300, "changedChars": 1548 },
+  "stats": { "modified": 81, "added": 4, "deleted": 5, "formatted": 0, "total": 90, "groups": 90 },
+  "chunks": [
+    {
+      "id": "modified:…",
+      "kind": "modified",                 // modified | added | deleted
+      "scope": "body",                    // body | header | footer | other
+      "left": { "blockId": "/word/document.xml#0.0.12", "text": "…" },   // 新增时为 null
+      "right": { "blockId": "/word/document.xml#0.0.12", "text": "…" },  // 删除时为 null
+      "leftRanges": [{ "start": 4, "length": 2 }],   // 保留的变更区间（已应用忽略规则）
+      "rightRanges": [{ "start": 4, "length": 2 }],
+      "leftSensitive": [{ "start": 0, "length": 5, "kind": "amount" }],
+      "rightSensitive": [],
+      "edits": [{ "leftStart": 4, "leftLength": 2, "rightText": "12" }],
+      "sensitiveOnly": false,
+      "formatChanged": false,
+      "formatSummary": ""
+    }
+  ]
+}
+```
+
+字段说明：
+
+- `similarity.ratio`：字符级相似度，`1 − (左变更字符 + 右变更字符) / (左侧总字符 + 右侧总字符)`，钳制在 `[0,1]`。
+- `stats`：`modified` 修改、`added` 新增、`deleted` 删除、`formatted` 仅格式差异、`total` 差异总数、`groups` 分组数。
+- `chunks[].kind`：`modified` / `added` / `deleted`。
+- `chunks[].scope`：`body` / `header` / `footer` / `other`。
+- `chunks[].leftSensitive` / `rightSensitive`：敏感字段标记，`kind` 为 `percent` / `duration` / `amount`。
+- `chunks[].edits`：行内编辑片段，`leftStart`/`leftLength` 定位左侧被替换区间，`rightText` 为右侧替换文本。
+
+### 任务目录与队列
+
+- 每个任务占一个目录：`TASKS_DIR/<taskId>/{request.json,left.docx,right.docx,status.json,result.json}`。
+- 任务串行执行（一次一个，按提交顺序）；服务重启时遗留的 `queued` / `running` 任务会被标记为 `failed`。
+- 任务不会自动清理，需要调用方 `DELETE` 或自行维护目录。
+
+### 调用示例
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/tasks \
+  -F left=@samples/complex-old.docx \
+  -F right=@samples/complex-new.docx \
+  -F 'rules={"whitespace":true,"fullwidth":true}' \
+  -F includeHeadersFooters=false
+
+curl http://127.0.0.1:8080/api/tasks/<taskId>          # 轮询状态
+curl http://127.0.0.1:8080/api/tasks/<taskId>/result    # 取结果
+curl -X DELETE http://127.0.0.1:8080/api/tasks/<taskId> # 删除任务
+```
+
+---
+
+## 文档持久化
+
+用于「刷新后保留各侧文档」：前端上传文档时保存到服务器磁盘，刷新时从服务器拉取恢复。`side` 只能是 `left` 或 `right`。
+
+磁盘布局（`DOCS_DIR` 下）：
+
+```
+left.docx / right.docx                当前字节
+left.original.docx / right.original.docx   原始字节（导出修订的基线）
+meta.json                              文件名
+```
+
+### `GET /api/docs/:side`
+
+获取某侧已保存文档。
+
+**响应 `200`**：body 为 `.docx` 字节流，`Content-Type` 为 `application/vnd.openxmlformats-officedocument.wordprocessingml.document`，文件名在 `X-Doc-Name` 头（URL 编码）。
+
+**错误**：`404`（该侧文档不存在）。
+
+### `POST /api/docs/:side`
+
+保存某侧文档。
+
+**请求**：`multipart/form-data`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `file` | 是 | `.docx` 文件（当前字节） |
+| `name` | 否 | 文件名，缺省取 `file` 的文件名 |
+| `original` | 否 | `.docx` 文件（原始字节，导出修订基线），缺省取 `file` |
+
+**响应 `200`**
+
+```json
+{ "side": "left", "name": "old.docx" }
+```
+
+**错误**：`400`（缺 `file`、非 DOCX）、`413`（超上限）、`415`（非 multipart）。
+
+### `DELETE /api/docs/:side`
+
+清除某侧文档。
+
+**响应 `204`**（无 body）。
+
+---
+
+## 静态托管
+
+- `GET /` 及前端路由：返回 `dist/index.html`（SPA 回退）。
+- 静态资源：带哈希的产物返回长效缓存头；`.wasm` 以 `application/wasm` 返回。
+- 缺失资源返回 `404`。
+
+---
+
+## 开发环境代理
+
+开发时前端（Vite）与后端分开运行，Vite 通过 `/api` 代理把请求转发到后端：
+
+```bash
+npm run server   # 后端，默认 127.0.0.1:8080
+npm run dev      # Vite，默认 127.0.0.1:5173，/api 代理到后端
+```
+
+代理目标可用 `API_TARGET` 覆盖（默认 `http://127.0.0.1:8080`）。
