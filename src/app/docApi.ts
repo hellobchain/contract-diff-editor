@@ -10,6 +10,8 @@ export interface DocApi {
   save(side: Side, doc: StoredDoc): Promise<void>;
   load(side: Side): Promise<StoredDoc | null>;
   clear(side: Side): Promise<void>;
+  /** Converts a legacy `.doc` to `.docx` on the server; throws on failure. */
+  convert(file: File): Promise<ArrayBuffer>;
 }
 
 /**
@@ -61,5 +63,22 @@ export function createDocApi(): DocApi {
     }
   };
 
-  return { save, load, clear };
+  const convert = async (file: File): Promise<ArrayBuffer> => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const response = await fetch('/api/convert', { method: 'POST', body: form });
+    if (!response.ok) {
+      let message = `HTTP ${response.status}`;
+      try {
+        const body = (await response.json()) as { error?: string };
+        if (body.error) message = body.error;
+      } catch {
+        // Keep the status fallback.
+      }
+      throw new Error(message);
+    }
+    return response.arrayBuffer();
+  };
+
+  return { save, load, clear, convert };
 }

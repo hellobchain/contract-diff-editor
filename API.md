@@ -34,8 +34,9 @@ npm run server         # 默认 http://0.0.0.0:8080
 | `GET /api/docs/:side` | 获取某侧已保存文档 |
 | `POST /api/docs/:side` | 保存某侧文档 |
 | `DELETE /api/docs/:side` | 清除某侧文档 |
+| `POST /api/convert` | 把 `.doc` 转成 `.docx`（需服务端 LibreOffice） |
 
-错误响应统一为 `{ "error": "说明" }`。常见状态码：`400`（缺文件、非 DOCX、`rules` 非 JSON）、`404`（未知任务/接口/文档）、`405`（方法不符）、`409`（结果未就绪 / 删除进行中的任务）、`413`（超过上传上限）、`415`（非 multipart）。
+错误响应统一为 `{ "error": "说明" }`。常见状态码：`400`（缺文件、非 DOCX、`rules` 非 JSON）、`404`（未知任务/接口/文档）、`405`（方法不符）、`409`（结果未就绪 / 删除进行中的任务）、`413`（超过上传上限）、`415`（非 multipart）、`422`（文档转换失败）、`503`（服务端未安装 LibreOffice）。
 
 ---
 
@@ -230,6 +231,24 @@ meta.json                              文件名
 清除某侧文档。
 
 **响应 `204`**（无 body）。
+
+---
+
+## 文档转换
+
+把旧版 `.doc`（OLE2）转成 `.docx`，供前端上传 `.doc` 时使用。转换依赖服务端安装的 LibreOffice headless。
+
+### `POST /api/convert`
+
+**请求**：`multipart/form-data`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `file` | 是 | `.doc` 文件 |
+
+**响应 `200`**：body 为转换后的 `.docx` 字节流，`Content-Type` 为 `application/vnd.openxmlformats-officedocument.wordprocessingml.document`，文件名（`.doc` → `.docx`）在 `X-Doc-Name` 头（URL 编码）。
+
+**错误**：`400`（缺 `file`、非 `.doc`）、`405`（非 POST）、`413`（超上限）、`415`（非 multipart）、`422`（转换失败或产物无效）、`503`（服务端未安装 LibreOffice）。
 
 ---
 

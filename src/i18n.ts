@@ -105,8 +105,9 @@ const zh = {
 
   'msg.initial': '请分别加载旧版与新版合同（.docx）',
   'msg.noDiff': '两侧文档在当前忽略规则下没有差异',
-  'msg.onlyDocx': '第一版仅支持 .docx 文件',
+  'msg.onlyDocx': '仅支持 .docx / .doc 文件',
   'msg.readFailed': '读取文件失败：{error}',
+  'msg.convertFailed': '文档转换失败：{error}（.doc 需服务端 LibreOffice 转换，也可在 Word 中另存为 .docx）',
   'msg.loaded': '已加载{side}侧文档：{name}{note}',
   'msg.side.left': '左',
   'msg.side.right': '右',
@@ -319,8 +320,10 @@ const en: Record<I18nKey, string> = {
 
   'msg.initial': 'Load the old and new contracts (.docx) to begin',
   'msg.noDiff': 'No differences under the current ignore rules',
-  'msg.onlyDocx': 'Only .docx files are supported',
+  'msg.onlyDocx': 'Only .docx / .doc files are supported',
   'msg.readFailed': 'Failed to read file: {error}',
+  'msg.convertFailed':
+    'Failed to convert document: {error} (.doc needs server-side LibreOffice; you can also save it as .docx in Word)',
   'msg.loaded': 'Loaded the {side} document: {name}{note}',
   'msg.side.left': 'left',
   'msg.side.right': 'right',

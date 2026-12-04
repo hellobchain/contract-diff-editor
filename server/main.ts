@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
+import { ConvertError, convertDocToDocx } from './convert';
 import { parseRules, runDiffJob } from './diff';
 import { DocStore, type DocSide } from './docs';
 import { MultipartError, parseMultipart, type MultipartPart } from './multipart';
@@ -179,6 +180,36 @@ async function handleDocs(
   sendJson(res, 200, { side, name });
 }
 
+async function handleConvert(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /api/convert');
+
+  const contentType = req.headers['content-type'] ?? '';
+  if (!/multipart\/form-data/i.test(contentType)) {
+    throw new HttpError(415, '仅支持 multipart/form-data');
+  }
+  const body = await readBody(req, MAX_UPLOAD_BYTES);
+  let parts: MultipartPart[];
+  try {
+    parts = parseMultipart(body, contentType);
+  } catch (error) {
+    if (error instanceof MultipartError) throw new HttpError(400, error.message);
+    throw error;
+  }
+  const file = parts.find((part) => part.name === 'file');
+  if (!file?.fileName) throw new HttpError(400, '缺少 file 文件');
+  if (!/\.doc$/i.test(file.fileName)) throw new HttpError(400, '仅支持 .doc 文件转换');
+
+  const converted = await convertDocToDocx(file.data, file.fileName);
+  const name = file.fileName.replace(/\.doc$/i, '.docx');
+  res.writeHead(200, {
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'Content-Length': converted.byteLength,
+    'X-Doc-Name': encodeURIComponent(name),
+    'Cache-Control': 'no-store',
+  });
+  res.end(converted);
+}
+
 async function handleApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -187,6 +218,10 @@ async function handleApi(
   const [resource, taskId, action] = segments;
   if (resource === 'docs') {
     await handleDocs(req, res, segments.slice(1));
+    return;
+  }
+  if (resource === 'convert') {
+    await handleConvert(req, res);
     return;
   }
   if (resource !== 'tasks') throw new HttpError(404, '未知接口');
@@ -256,7 +291,11 @@ const server = createServer((req, res) => {
       res.end();
       return;
     }
-    const status = error instanceof HttpError ? error.status : 500;
+    const status = error instanceof HttpError
+      ? error.status
+      : error instanceof ConvertError
+        ? error.status
+        : 500;
     const message = error instanceof Error ? error.message : String(error);
     if (status >= 500) console.error('[api] 未处理的错误', error);
     sendJson(res, status, { error: message });

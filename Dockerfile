@@ -21,6 +21,17 @@ ENV DOCS_DIR=/app/docs
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
+# LibreOffice headless converts legacy .doc uploads to .docx. fonts-noto-cjk keeps
+# Chinese text from turning into tofu during conversion. soffice's first-run profile
+# is redirected to a writable temp dir via --env:UserInstallation (set in convert.ts),
+# so it never touches a read-only filesystem.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libreoffice-writer \
+        fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/* \
+    && soffice --version >/dev/null 2>&1
+
 # The API runs the TypeScript sources directly, so both trees ship next to dist/.
 COPY src ./src
 COPY server ./server

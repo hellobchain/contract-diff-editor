@@ -320,6 +320,33 @@ try {
   const docAfterDelete = await fetch(`${BASE}/api/docs/left`);
   check('清除后获取返回 404', docAfterDelete.status === 404, String(docAfterDelete.status));
 
+  // --- .doc conversion endpoint ---
+  const convertGet = await fetch(`${BASE}/api/convert`);
+  check('convert 仅支持 POST', convertGet.status === 405, String(convertGet.status));
+  const convertText = await fetch(`${BASE}/api/convert`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: 'not multipart',
+  });
+  check('convert 非 multipart 返回 415', convertText.status === 415, String(convertText.status));
+  const convertNoFile = new FormData();
+  convertNoFile.append('name', 'x.doc');
+  const convertMissing = await fetch(`${BASE}/api/convert`, { method: 'POST', body: convertNoFile });
+  check('convert 缺文件返回 400', convertMissing.status === 400, String(convertMissing.status));
+  const convertWrongExt = new FormData();
+  convertWrongExt.append('file', filePart(SAMPLE('complex-old.docx')), 'a.docx');
+  const convertExt = await fetch(`${BASE}/api/convert`, { method: 'POST', body: convertWrongExt });
+  check('convert 非 .doc 返回 400', convertExt.status === 400, String(convertExt.status));
+  // The E2E server has no LibreOffice, so a real .doc upload must fail with 503.
+  const convertDoc = new FormData();
+  convertDoc.append('file', filePart(SAMPLE('complex-old.docx')), 'legacy.doc');
+  const convertUnavailable = await fetch(`${BASE}/api/convert`, { method: 'POST', body: convertDoc });
+  check(
+    'convert 无 LibreOffice 返回 503',
+    convertUnavailable.status === 503,
+    `${convertUnavailable.status} ${await convertUnavailable.text()}`,
+  );
+
   // --- static hosting ---
   const index = await fetch(`${BASE}/`);
   const indexBody = await index.text();

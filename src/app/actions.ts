@@ -350,13 +350,30 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
 
   const openFile = async (side: Side, file: File | null): Promise<void> => {
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.docx')) {
+    const lower = file.name.toLowerCase();
+    const isDocx = lower.endsWith('.docx');
+    const isDoc = lower.endsWith('.doc');
+    if (!isDocx && !isDoc) {
       state.statusMessage = msg('msg.onlyDocx');
       notify();
       return;
     }
     try {
-      const bytes = await file.arrayBuffer();
+      let bytes = await file.arrayBuffer();
+      // A legacy .doc must be converted to .docx on the server before the editor can
+      // open it. The converted bytes then flow through the normal .docx path.
+      if (isDoc) {
+        try {
+          bytes = await docApi.convert(file);
+        } catch (error) {
+          state.statusMessage = msg('msg.convertFailed', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+          notify();
+          return;
+        }
+      }
+      const displayName = isDoc ? file.name.replace(/\.doc$/i, '.docx') : file.name;
       const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
         import('../docx/review'),
         import('../docx/format'),
@@ -367,14 +384,14 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
       if (side === 'left') {
         state.leftBytes = bytes;
         state.originalBytes.left = bytes;
-        state.leftName = file.name;
+        state.leftName = displayName;
         state.leftReady = false;
         runtime.formatMaps.left = formats;
         state.reviewMeta.left = meta;
       } else {
         state.rightBytes = bytes;
         state.originalBytes.right = bytes;
-        state.rightName = file.name;
+        state.rightName = displayName;
         state.rightReady = false;
         runtime.formatMaps.right = formats;
         state.reviewMeta.right = meta;
@@ -385,11 +402,11 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
       state.keptLeft = new Set();
       state.statusMessage = msg('msg.loaded', {
         side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
-        name: file.name,
+        name: displayName,
         note: hasRevisions ? msg('msg.revisionNote') : '',
       });
       notify();
-      void docApi.save(side, { name: file.name, bytes, originalBytes: bytes });
+      void docApi.save(side, { name: displayName, bytes, originalBytes: bytes });
       await hooks.loadDocument(side, bytes);
     } catch (error) {
       state.statusMessage = msg('msg.readFailed', {

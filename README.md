@@ -23,6 +23,7 @@
 - **干净导出**：导出前在 OOXML 层接受文本与格式修订（保留插入、丢弃删除、移除格式变更记录），批注原样保留；未触碰的部件保持原样（页眉、页脚、图片等）。
 - **含修订导出**：除干净导出外，另提供“导出左文档(含修订)/导出右文档(含修订)”按钮，导出时保留全部修订标记与批注，供在 Word 中继续审阅。
 - **刷新保留文档**：上传的左右文档保存到服务端磁盘（`DOCS_DIR`），刷新页面后自动恢复，无需重新上传；开发时由 Vite 把 `/api` 代理到后端，容器部署时挂载 `./docs` 卷持久化。
+- **支持 .doc**：除 `.docx` 外，也接受旧版 `.doc` 文件——上传时由服务端 LibreOffice 转成 `.docx` 再比对（需服务端安装 LibreOffice；未安装时提示手动另存为 `.docx`）。
 
 ## 技术栈
 
@@ -175,6 +176,7 @@ npm run server         # 默认 http://0.0.0.0:8080
 | `GET /api/docs/:side` | 获取某侧已保存文档（`.docx` 字节流，文件名在 `X-Doc-Name` 头）；不存在返回 `404` |
 | `POST /api/docs/:side` | 保存某侧文档，`multipart/form-data`：`file`（必填，`.docx`）、`name`（可选）、`original`（可选，导出修订基线）。返回 `200`：`{ side, name }` |
 | `DELETE /api/docs/:side` | 清除某侧文档，成功返回 `204` |
+| `POST /api/convert` | 把 `.doc` 转成 `.docx`，`multipart/form-data`：`file`（必填，`.doc`）。返回 `200` 字节流；需服务端 LibreOffice，未安装返回 `503` |
 | `GET /healthz` | 健康检查：`{ "status": "ok" }` |
 
 `rules` 字段与界面一致：`{ whitespace, fullwidth, dates, companyNames, companyKeywords[] }`，缺省取界面默认值（`whitespace`、`fullwidth` 为 `true`，其余为 `false`）。
@@ -301,6 +303,7 @@ server/
   diff.ts              # 无头比对作业与结果结构
   tasks.ts             # 任务目录读写与串行队列
   docs.ts              # 文档持久化存储（刷新后保留各侧文档）
+  convert.ts           # .doc → .docx 转换（LibreOffice headless）
   multipart.ts         # multipart/form-data 解析
   static.ts            # 静态资源与 SPA 回退
   ts-resolve.mjs       # 注册解析钩子，让 Node 直接运行无扩展名导入的 TS 源码

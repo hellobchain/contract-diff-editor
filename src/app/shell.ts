@@ -59,7 +59,7 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
   const subtitle = h('p');
 
   const leftInput = h('input', {
-    attrs: { type: 'file', accept: '.docx' },
+    attrs: { type: 'file', accept: '.docx,.doc' },
     on: {
       change: (event) => {
         const input = event.currentTarget as HTMLInputElement;
@@ -69,7 +69,7 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
     },
   });
   const rightInput = h('input', {
-    attrs: { type: 'file', accept: '.docx' },
+    attrs: { type: 'file', accept: '.docx,.doc' },
     on: {
       change: (event) => {
         const input = event.currentTarget as HTMLInputElement;
