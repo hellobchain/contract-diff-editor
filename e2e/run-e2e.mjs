@@ -191,6 +191,130 @@ try {
     `${keyboardBefore} -> ${keyboardAfter}`,
   );
 
+  // --- clicking a diff in one pane links the other pane and shows a card on both sides ---
+  const closeCards = async () => {
+    const close = page.locator('.diff-card__close').first();
+    if ((await close.count()) > 0) {
+      await close.click();
+      await page.waitForTimeout(250);
+    }
+  };
+
+  const readCards = () =>
+    page.evaluate(() => {
+      const read = (side) => {
+        const card = document.querySelector(`.diff-card--${side}`);
+        if (!card) return null;
+        const box = card.getBoundingClientRect();
+        const pane = document.querySelector(`.pane[data-side="${side}"]`)?.getBoundingClientRect();
+        return {
+          text: card.querySelector('.diff-card__text')?.textContent ?? null,
+          empty: card.querySelector('.diff-card__empty')?.textContent ?? null,
+          changed: card.querySelectorAll('.diff-card__seg--changed').length,
+          insidePane: Boolean(
+            pane && box.left >= pane.left - 1 && box.right <= pane.right + 1 && box.top >= pane.top - 1,
+          ),
+        };
+      };
+      const focusVisible = (side) => {
+        const pane = document.querySelector(`.pane[data-side="${side}"]`);
+        const el = pane?.querySelector('.cd-diff-focus');
+        if (!pane || !el) return null;
+        const box = el.getBoundingClientRect();
+        const paneBox = pane.getBoundingClientRect();
+        return box.bottom > paneBox.top && box.top < paneBox.bottom;
+      };
+      return {
+        count: document.querySelectorAll('.diff-card').length,
+        left: read('left'),
+        right: read('right'),
+        focusLeft: focusVisible('left'),
+        focusRight: focusVisible('right'),
+      };
+    });
+
+  const foundPayment = await seekChunk(page, async () => {
+    const text = (await detailText(page, '.detail-left'))?.replace(/\s+/g, ' ').trim();
+    return Boolean(text && text.includes('30 日内'));
+  });
+  check('导航到付款条款差异', foundPayment);
+  await page.waitForTimeout(800);
+  await closeCards();
+  check('关闭后两侧卡片消失', (await page.locator('.diff-card').count()) === 0);
+
+  await page
+    .locator('.pane[data-side="left"] [data-paragraph-id]')
+    .filter({ hasText: '30 日内' })
+    .first()
+    .click();
+  await page.waitForTimeout(900);
+  const leftClick = await readCards();
+  check(
+    '点击左侧差异后两侧都显示差异卡片',
+    leftClick.count === 2 && leftClick.left !== null && leftClick.right !== null,
+    JSON.stringify(leftClick),
+  );
+  check(
+    '左侧卡片输出旧版差异内容',
+    Boolean(leftClick.left?.text?.includes('30 日内')) &&
+      Boolean(leftClick.left?.text?.includes('50%')) &&
+      (leftClick.left?.changed ?? 0) >= 1,
+    leftClick.left?.text ?? '',
+  );
+  check(
+    '右侧卡片输出新版差异内容',
+    Boolean(leftClick.right?.text?.includes('45 日内')) &&
+      Boolean(leftClick.right?.text?.includes('60%')) &&
+      (leftClick.right?.changed ?? 0) >= 1,
+    leftClick.right?.text ?? '',
+  );
+  check(
+    '卡片落在各自窗格内',
+    leftClick.left?.insidePane === true && leftClick.right?.insidePane === true,
+    JSON.stringify({ left: leftClick.left?.insidePane, right: leftClick.right?.insidePane }),
+  );
+  check(
+    '另一侧联动定位并聚焦高亮',
+    leftClick.focusLeft === true && leftClick.focusRight === true,
+    JSON.stringify({ focusLeft: leftClick.focusLeft, focusRight: leftClick.focusRight }),
+  );
+
+  const foundAdded = await seekChunk(page, async () => {
+    const text = (await detailText(page, '.detail-right'))?.replace(/\s+/g, ' ').trim();
+    return Boolean(text && text.includes('争议'));
+  });
+  check('导航到新增的争议解决条款', foundAdded);
+  await page.waitForTimeout(800);
+  await closeCards();
+
+  await page
+    .locator('.pane[data-side="right"] [data-paragraph-id]')
+    .filter({ hasText: '提交甲方所在地人民法院' })
+    .first()
+    .click();
+  await page.waitForTimeout(900);
+  const rightClick = await readCards();
+  check(
+    '点击右侧新增段落后左侧卡片提示无对应段落',
+    rightClick.count === 2 && Boolean(rightClick.left?.empty?.includes('此侧没有对应段落')),
+    JSON.stringify(rightClick),
+  );
+  check(
+    '右侧卡片输出新增段落全文',
+    Boolean(rightClick.right?.text?.includes('友好协商')) &&
+      Boolean(rightClick.right?.text?.includes('诉讼解决')),
+    rightClick.right?.text ?? '',
+  );
+
+  await closeCards();
+  await page
+    .locator('.pane[data-side="left"] [data-paragraph-id]')
+    .filter({ hasText: '甲方：华信科技有限公司' })
+    .first()
+    .click();
+  await page.waitForTimeout(500);
+  check('点击无差异段落不出卡片', (await page.locator('.diff-card').count()) === 0);
+
   const reportDir = mkdtempSync(path.join(tmpdir(), 'contract-diff-report-'));
   const reportPromise = page.waitForEvent('download', { timeout: 30_000 });
   await page.getByRole('button', { name: '导出报告' }).click();
@@ -457,12 +581,12 @@ try {
   );
   check('含修订时暂停格式检测', revision.stats?.formatted === 0, String(revision.stats?.formatted));
 
-  const foundPayment = await seekChunk(page, async () => {
+  const foundRevisionPayment = await seekChunk(page, async () => {
     const text = (await detailText(page, '.detail-left'))?.replace(/\s+/g, ' ').trim();
     return Boolean(text?.includes('30日'));
   });
-  check('导航到修订后的付款条款', foundPayment);
-  if (foundPayment) {
+  check('导航到修订后的付款条款', foundRevisionPayment);
+  if (foundRevisionPayment) {
     await page.getByRole('button', { name: '接受右侧' }).click();
     await page.waitForTimeout(1500);
     const accepted = await page.evaluate(() =>

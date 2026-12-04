@@ -17,6 +17,8 @@ import { computeScopedDiff, toParaInfos } from './diff/engine';
 import { DEFAULT_RULES, type IgnoreRules } from './diff/normalize';
 import { acceptAllChunks, acceptChunkRight, findInsertAnchor } from './diff/accept';
 import { buildDiffReport, diffReportFileName } from './diff/report';
+import { findChunkIndexByBlockId, type Side } from './diff/locate';
+import { buildSegments, type TextSegment } from './diff/segments';
 import { bindScrollSync, findScrollContainer, type ScrollSyncHandle } from './diff/scrollSync';
 import { isComparableBlockId, storyKindOf } from './docx/body';
 import type { FormatMap } from './docx/formatCompare';
@@ -92,8 +94,32 @@ const rightPaneEl = ref<HTMLElement | null>(null);
 const paneScroll: Record<'left' | 'right', number> = { left: 0, right: 0 };
 let syncHandle: ScrollSyncHandle | null = null;
 let debounceTimer: number | null = null;
+let cardFrame = 0;
 const paraIdMaps: { left: ParaIdMap; right: ParaIdMap } = { left: new Map(), right: new Map() };
 const formatMaps: { left: FormatMap | null; right: FormatMap | null } = { left: null, right: null };
+
+interface CardRect {
+  top: number;
+  left: number;
+  width: number;
+}
+
+interface CardView {
+  side: Side;
+  rect: CardRect;
+  present: boolean;
+  segments: TextSegment[];
+}
+
+const CARD_WIDTH = 360;
+const CARD_MAX_HEIGHT = 180;
+const CARD_GAP = 8;
+
+const cardOpen = ref(false);
+const cardRects = reactive<{ left: CardRect | null; right: CardRect | null }>({
+  left: null,
+  right: null,
+});
 
 const activeChunk = computed<DiffChunk | null>(() => {
   const result = diff.value;
@@ -215,6 +241,10 @@ watch([diff, activeId, leftEditor, rightEditor], (_values, _oldValues, onCleanup
     });
 });
 
+watch([diff, activeId, cardOpen, lang, leftPaneEl, rightPaneEl], () => {
+  void nextTick(scheduleCardUpdate);
+});
+
 watch([leftEditor, rightEditor, leftPaneEl, rightPaneEl], (_values, _oldValues, onCleanup) => {
   const left = leftEditor.value;
   const right = rightEditor.value;
@@ -225,8 +255,14 @@ watch([leftEditor, rightEditor, leftPaneEl, rightPaneEl], (_values, _oldValues, 
   const handle = bindScrollSync(leftEl, rightEl);
   syncHandle = handle;
   syncEnabled.value = true;
+  leftEl.addEventListener('scroll', scheduleCardUpdate, { passive: true });
+  rightEl.addEventListener('scroll', scheduleCardUpdate, { passive: true });
+  window.addEventListener('resize', scheduleCardUpdate);
   onCleanup(() => {
     handle.dispose();
+    leftEl.removeEventListener('scroll', scheduleCardUpdate);
+    rightEl.removeEventListener('scroll', scheduleCardUpdate);
+    window.removeEventListener('resize', scheduleCardUpdate);
     if (syncHandle === handle) syncHandle = null;
     syncEnabled.value = false;
   });
@@ -234,6 +270,7 @@ watch([leftEditor, rightEditor, leftPaneEl, rightPaneEl], (_values, _oldValues, 
 
 onUnmounted(() => {
   if (debounceTimer) window.clearTimeout(debounceTimer);
+  if (cardFrame) window.cancelAnimationFrame(cardFrame);
 });
 
 if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') {
@@ -252,37 +289,157 @@ function scheduleRecompute(): void {
   debounceTimer = window.setTimeout(() => recompute(false), 350);
 }
 
-function goTo(index: number): void {
+function anchorBlockId(
+  chunks: readonly DiffChunk[],
+  index: number,
+  side: Side,
+): string | null {
+  const chunk = chunks[index];
+  if (side === 'left') {
+    if (chunk.left) return chunk.left.blockId;
+    const anchor = findInsertAnchor(chunks, index);
+    return anchor.afterBlockId ?? anchor.beforeBlockId;
+  }
+  return chunk.right?.blockId ?? nearestRightBlockId(chunks, index);
+}
+
+function scrollToBlock(side: Side, blockId: string | null): void {
+  if (!blockId) return;
+  const editor = side === 'left' ? leftEditor.value : rightEditor.value;
+  if (!editor) return;
+  const paraId = paraIdMaps[side].get(blockId) ?? null;
+  if (paraId) {
+    editor.scrollToAnchor({ paraId }, { block: 'start', behavior: 'smooth' });
+  } else {
+    editor.scrollToBlock(blockId, { block: 'start', behavior: 'smooth' });
+  }
+}
+
+/**
+ * The painted layout tags every paragraph element with its `blockId`, so a click can be
+ * resolved from the DOM alone. The pointer position is used instead of `event.target`:
+ * the editor rebuilds its layout on mousedown, which detaches the node that received the
+ * press before the click is dispatched.
+ */
+function blockIdAtPoint(side: Side, event: MouseEvent): string | null {
+  const paneEl = side === 'left' ? leftPaneEl.value : rightPaneEl.value;
+  if (!paneEl) return null;
+  for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+    if (!paneEl.contains(element)) continue;
+    const blockId = element.getAttribute('data-paragraph-id');
+    if (blockId) return blockId;
+  }
+  return null;
+}
+
+let pressedBlockId: { side: Side; blockId: string } | null = null;
+
+function onPanePointerDown(side: Side, event: PointerEvent): void {
+  const blockId = blockIdAtPoint(side, event);
+  pressedBlockId = blockId ? { side, blockId } : null;
+}
+
+/**
+ * A click inside a pane resolves to the paragraph under the pointer, then to the chunk
+ * that owns it. The clicked side keeps its scroll position; only the other side moves.
+ */
+function onPaneClick(side: Side, event: MouseEvent): void {
+  const pressed = pressedBlockId;
+  pressedBlockId = null;
+  const result = diff.value;
+  if (!result) return;
+  const blockId = pressed?.side === side ? pressed.blockId : blockIdAtPoint(side, event);
+  if (!blockId) return;
+  const index = findChunkIndexByBlockId(result.chunks, side, blockId);
+  if (index < 0) return;
+  goTo(index, side);
+}
+
+function findPaintedParagraph(paneEl: HTMLElement, blockId: string): HTMLElement | null {
+  for (const element of paneEl.querySelectorAll<HTMLElement>('[data-paragraph-id]')) {
+    if (element.getAttribute('data-paragraph-id') !== blockId) continue;
+    const box = element.getBoundingClientRect();
+    if (box.width > 0 && box.height > 0) return element;
+  }
+  return null;
+}
+
+function cardRectFor(side: Side): CardRect | null {
+  const result = diff.value;
+  const index = activeIndex.value;
+  if (!cardOpen.value || !result || index < 0) return null;
+  const paneEl = side === 'left' ? leftPaneEl.value : rightPaneEl.value;
+  if (!paneEl) return null;
+  const paneRect = paneEl.getBoundingClientRect();
+  if (paneRect.width === 0 || paneRect.height === 0) return null;
+
+  const blockId = anchorBlockId(result.chunks, index, side);
+  const anchor = blockId ? findPaintedParagraph(paneEl, blockId) : null;
+  const anchorRect = anchor?.getBoundingClientRect() ?? null;
+  const painted = anchorRect !== null;
+
+  const width = Math.max(160, Math.min(CARD_WIDTH, paneRect.width - 16));
+  const rawLeft = painted ? anchorRect!.left : paneRect.left + 8;
+  const left = Math.min(Math.max(rawLeft, paneRect.left + 8), paneRect.right - width - 8);
+  const below = painted ? anchorRect!.bottom + CARD_GAP : paneRect.top + CARD_GAP;
+  const above = painted ? anchorRect!.top - CARD_GAP - CARD_MAX_HEIGHT : below;
+  const top =
+    below + CARD_MAX_HEIGHT <= paneRect.bottom ? below : Math.max(paneRect.top + 8, above);
+  return { top, left, width };
+}
+
+function updateCardPositions(): void {
+  cardRects.left = cardRectFor('left');
+  cardRects.right = cardRectFor('right');
+}
+
+function scheduleCardUpdate(): void {
+  if (cardFrame) window.cancelAnimationFrame(cardFrame);
+  cardFrame = window.requestAnimationFrame(() => {
+    cardFrame = 0;
+    updateCardPositions();
+  });
+}
+
+const cardViews = computed<CardView[]>(() => {
+  const chunk = activeChunk.value;
+  if (!chunk || !cardOpen.value) return [];
+  return (['left', 'right'] as const).flatMap((side) => {
+    const rect = cardRects[side];
+    if (!rect) return [];
+    const para = side === 'left' ? chunk.left : chunk.right;
+    return [
+      {
+        side,
+        rect,
+        present: Boolean(para),
+        segments: para
+          ? buildSegments(
+              para.text,
+              side === 'left' ? chunk.leftRanges : chunk.rightRanges,
+              side === 'left' ? chunk.leftSensitive : chunk.rightSensitive,
+            )
+          : [],
+      },
+    ];
+  });
+});
+
+function goTo(index: number, origin: Side | null = null): void {
   const result = diff.value;
   if (!result || result.chunks.length === 0) return;
   const count = result.chunks.length;
   const target = ((index % count) + count) % count;
-  const chunk = result.chunks[target];
-  activeId.value = chunk.id;
+  const chunks = result.chunks;
+  activeId.value = chunks[target].id;
+  cardOpen.value = true;
   syncHandle?.disable();
-  const leftBlockId = chunk.left
-    ? chunk.left.blockId
-    : (() => {
-        const anchor = findInsertAnchor(result.chunks, target);
-        return anchor.afterBlockId ?? anchor.beforeBlockId;
-      })();
-  const leftParaId = leftBlockId ? paraIdMaps.left.get(leftBlockId) ?? null : null;
-  if (leftParaId && leftEditor.value) {
-    leftEditor.value.scrollToAnchor({ paraId: leftParaId }, { block: 'start', behavior: 'smooth' });
-  } else if (leftBlockId && leftEditor.value) {
-    leftEditor.value.scrollToBlock(leftBlockId, { block: 'start', behavior: 'smooth' });
-  }
-  const rightBlockId = chunk.right?.blockId ?? nearestRightBlockId(result.chunks, target);
-  const rightParaId = rightBlockId ? paraIdMaps.right.get(rightBlockId) ?? null : null;
-  if (rightParaId && rightEditor.value) {
-    rightEditor.value.scrollToAnchor(
-      { paraId: rightParaId },
-      { block: 'start', behavior: 'smooth' },
-    );
-  } else if (rightBlockId && rightEditor.value) {
-    rightEditor.value.scrollToBlock(rightBlockId, { block: 'start', behavior: 'smooth' });
-  }
-  window.setTimeout(() => syncHandle?.enable(), 500);
+  if (origin !== 'left') scrollToBlock('left', anchorBlockId(chunks, target, 'left'));
+  if (origin !== 'right') scrollToBlock('right', anchorBlockId(chunks, target, 'right'));
+  window.setTimeout(() => {
+    syncHandle?.enable();
+    scheduleCardUpdate();
+  }, 500);
 }
 
 function step(direction: 1 | -1): void {
@@ -460,6 +617,7 @@ async function openFile(side: 'left' | 'right', file: File | null | undefined): 
     }
     diff.value = null;
     activeId.value = null;
+    cardOpen.value = false;
     keptLeft.value = new Set();
     statusMessage.value = msg('msg.loaded', {
       side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
@@ -747,6 +905,8 @@ async function switchPane(side: 'left' | 'right'): Promise<void> {
           @instance="leftEditor = $event"
           @changed="scheduleRecompute"
           @pane-el="leftPaneEl = $event"
+          @pointerdown="onPanePointerDown('left', $event)"
+          @click="onPaneClick('left', $event)"
         />
         <component
           :is="PaneEditor"
@@ -760,9 +920,48 @@ async function switchPane(side: 'left' | 'right'): Promise<void> {
           @instance="rightEditor = $event"
           @changed="scheduleRecompute"
           @pane-el="rightPaneEl = $event"
+          @pointerdown="onPanePointerDown('right', $event)"
+          @click="onPaneClick('right', $event)"
         />
       </template>
     </main>
+
+    <aside
+      v-for="card in cardViews"
+      :key="card.side"
+      :class="`diff-card diff-card--${card.side}`"
+      :style="{ top: `${card.rect.top}px`, left: `${card.rect.left}px`, width: `${card.rect.width}px` }"
+      role="note"
+    >
+      <header class="diff-card__head">
+        <span class="diff-card__side">{{ t(card.side === 'left' ? 'detail.left' : 'detail.right') }}</span>
+        <span class="diff-card__kind">{{ activeLabel }}</span>
+        <button
+          class="diff-card__close"
+          :title="t('card.close')"
+          :aria-label="t('card.close')"
+          @click="cardOpen = false"
+        >
+          ×
+        </button>
+      </header>
+      <p v-if="!card.present" class="diff-card__empty">{{ t('card.absent') }}</p>
+      <p v-else-if="card.segments.length === 0" class="diff-card__empty">{{ t('detail.empty') }}</p>
+      <p v-else class="diff-card__text">
+        <span
+          v-for="(segment, index) in card.segments"
+          :key="index"
+          :class="[
+            'diff-card__seg',
+            segment.changed ? 'diff-card__seg--changed' : '',
+            segment.sensitive ? 'diff-card__seg--sensitive' : '',
+          ]"
+        >{{ segment.text }}</span>
+      </p>
+      <p v-if="activeChunk?.formatChanged" class="diff-card__format">
+        {{ t('detail.formatWith', { summary: activeChunk.formatSummary || t('detail.formatFallback') }) }}
+      </p>
+    </aside>
 
     <footer class="status-bar">
       <span class="status-message" role="status" aria-live="polite">{{ message }}</span>

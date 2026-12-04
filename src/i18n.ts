@@ -25,6 +25,9 @@ const zh = {
   'detail.formatWith': '格式：{summary}',
   'detail.formatFallback': '有变更',
 
+  'card.close': '关闭',
+  'card.absent': '此侧没有对应段落',
+
   'stats.modified': '修改 {count}',
   'stats.added': '新增 {count}',
   'stats.deleted': '删除 {count}',
@@ -199,6 +202,9 @@ const en: Record<I18nKey, string> = {
   'detail.formatTag': 'Format',
   'detail.formatWith': 'Format: {summary}',
   'detail.formatFallback': 'changed',
+
+  'card.close': 'Close',
+  'card.absent': 'No paragraph on this side',
 
   'stats.modified': 'Modified {count}',
   'stats.added': 'Added {count}',
