@@ -1,6 +1,6 @@
 import './page.css';
 import './styles.css';
-import { mountApp } from './index';
+import { createRouter } from './pages/router';
 
 const root = document.getElementById('root');
-if (root) mountApp(root);
+if (root) createRouter(root);

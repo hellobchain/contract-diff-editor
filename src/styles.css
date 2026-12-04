@@ -5,36 +5,7 @@
    ========================================================================== */
 
 .app {
-  color-scheme: light;
-  /* Palette — deep ink + indigo, warm paper surfaces */
-  --bg: #eef0f3;
-  --panel: #ffffff;
-  --panel-soft: #f8f9fb;
-  --border: #e2e5ea;
-  --border-strong: #d3d8e0;
-  --ink: #1a2233;
-  --ink-soft: #2b3446;
-  --muted: #5b6472;
-  --muted-2: #8a93a3;
-  --accent: #4f46e5;
-  --accent-strong: #4338ca;
-  --accent-soft: #eef0fe;
-  --accent-ink: #3730a3;
-  --del: #dc2626;
-  --del-soft: #fef2f2;
-  --add: #16a34a;
-  --add-soft: #f0fdf4;
-  --warn: #d97706;
-  --warn-soft: #fffbeb;
-  --header: #111827;
-  --header-ink: #f8fafc;
-  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.06);
-  --shadow-md: 0 4px 16px rgba(17, 24, 39, 0.1);
-  --shadow-lg: 0 12px 32px rgba(17, 24, 39, 0.16);
-  --radius: 8px;
-  --radius-sm: 6px;
-  --radius-lg: 12px;
-  --font: 'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  /* Tokens are defined on `:root` (see page.css) so the global `.page` views share them. */
 }
 
 .app,
@@ -1032,5 +1003,480 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ============================================================================
+   Pages — upload / records / compare (outside `.app`, so global)
+   Shares the `:root` design tokens defined in page.css.
+   ========================================================================== */
+.page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--bg);
+}
+
+/* Shared page-level button (matches the `.app` button language) */
+.page button {
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease,
+    box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.page button:hover:not(:disabled) {
+  background: var(--panel-soft);
+  border-color: #c3c9d4;
+}
+
+.page button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.page button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.page button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.3);
+}
+
+.page button.primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+
+.page :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------------------
+   Page header (shared by upload / records)
+   --------------------------------------------------------------------------- */
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 24px;
+  background: linear-gradient(180deg, #141c2e 0%, var(--header) 100%);
+  color: var(--header-ink);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: var(--shadow-sm);
+}
+
+.page-head__mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--accent) 0%, #7c3aed 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4);
+  flex: none;
+}
+
+.page-head__mark svg {
+  width: 22px;
+  height: 22px;
+}
+
+.page-head__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: #fff;
+}
+
+.page-head__subtitle {
+  margin: 1px 0 0;
+  font-size: 12px;
+  opacity: 0.62;
+  color: #cbd5e1;
+}
+
+/* ---------------------------------------------------------------------------
+   Upload page
+   --------------------------------------------------------------------------- */
+.page--upload {
+  align-items: center;
+  justify-content: center;
+  padding: 28px 24px;
+  background:
+    radial-gradient(900px 420px at 50% -10%, rgba(79, 70, 229, 0.08), transparent 60%),
+    var(--bg);
+}
+
+.upload-card {
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 30px 32px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.upload-card__head {
+  text-align: center;
+  padding-bottom: 4px;
+}
+
+.upload-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.upload-subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.upload-field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 16px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel-soft);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.upload-field:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.upload-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
+}
+
+.upload-field__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.upload-field__icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  flex: none;
+}
+
+.upload-field__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.upload-field-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.upload-field__hint {
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.upload-field input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.upload-file-name {
+  font-size: 12.5px;
+  color: var(--accent-ink);
+  font-weight: 600;
+  word-break: break-all;
+  padding-left: 44px;
+}
+
+.upload-submit {
+  margin-top: 4px;
+  padding: 11px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: var(--radius);
+}
+
+.upload-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 18px;
+  text-align: center;
+}
+
+.upload-status--error {
+  color: var(--del);
+}
+
+/* ---------------------------------------------------------------------------
+   Records page
+   --------------------------------------------------------------------------- */
+.page--records {
+  overflow: auto;
+}
+
+.records-body {
+  padding: 24px;
+  max-width: 1080px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.records-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.records-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.records-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.records-status {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.records-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 56px 24px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.records-empty__icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.records-empty__icon svg {
+  width: 32px;
+  height: 32px;
+}
+
+.records-empty__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.records-empty__text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 360px;
+  line-height: 1.6;
+}
+
+.records-table-wrap {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.records-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.records-table th,
+.records-table td {
+  padding: 13px 16px;
+  text-align: left;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+}
+
+.records-table th {
+  background: var(--panel-soft);
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.records-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.records-row {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.records-row:hover,
+.records-row:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.records-row td:first-child {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.records-similarity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.records-similarity__bar {
+  width: 56px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.records-similarity__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), #7c3aed);
+}
+
+.records-stats {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.records-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+   Compare page
+   --------------------------------------------------------------------------- */
+.page--compare {
+  padding: 0;
+}
+
+.compare-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.compare-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.compare-back:hover {
+  background: var(--panel-soft);
+  border-color: #c3c9d4;
+}
+
+.compare-back svg {
+  width: 15px;
+  height: 15px;
+}
+
+.compare-app {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Page responsive
+   --------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  .page-head {
+    padding: 12px 16px;
+  }
+
+  .upload-card {
+    padding: 22px 18px;
+  }
+
+  .records-body {
+    padding: 16px;
+  }
+
+  .records-header {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

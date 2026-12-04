@@ -69,6 +69,22 @@ async function seekChunk(page, predicate, maxSteps = 40) {
   return false;
 }
 
+/** Navigates to the upload page, uploads both files and waits for the compare view. */
+async function uploadAndCompare(page, left, right) {
+  await page.goto(`${APP_URL}#/upload`);
+  const inputs = page.locator('input[type=file]');
+  await inputs.first().waitFor({ state: 'visible', timeout: 30_000 });
+  await inputs.nth(0).setInputFiles(left);
+  await inputs.nth(1).setInputFiles(right);
+  await page.getByRole('button', { name: '开始比对' }).click();
+  await page.waitForFunction(
+    () => document.querySelectorAll('.pane-badge--ready').length === 2,
+    null,
+    { timeout: 90_000 },
+  );
+  await page.waitForTimeout(600);
+}
+
 const server = await ensureDevServer();
 let browser;
 let failure = null;
@@ -94,9 +110,13 @@ try {
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
 
   await page.goto(APP_URL);
+  // The app now opens on the upload page: pick both files and submit to create a record,
+  // which navigates to the compare view.
   const inputs = page.locator('input[type=file]');
+  await inputs.first().waitFor({ state: 'visible', timeout: 30_000 });
   await inputs.nth(0).setInputFiles(OLD_DOCX);
   await inputs.nth(1).setInputFiles(NEW_DOCX);
+  await page.getByRole('button', { name: '开始比对' }).click();
   await page.waitForFunction(
     () => document.querySelectorAll('.pane-badge--ready').length === 2,
     null,
@@ -545,8 +565,7 @@ try {
   await page.waitForTimeout(500);
 
   // --- revision + comment scenario: compare the final text and export cleanly ---
-  await inputs.nth(0).setInputFiles(REV_OLD_DOCX);
-  await inputs.nth(1).setInputFiles(REV_NEW_DOCX);
+  await uploadAndCompare(page, REV_OLD_DOCX, REV_NEW_DOCX);
   await page.waitForFunction(
     () => {
       const diff = window.__cd?.diff;
@@ -640,7 +659,7 @@ try {
     `${keepAll.chip} | ${keepAll.message}`,
   );
 
-  await inputs.nth(0).setInputFiles(REV_NEW_DOCX);
+  await uploadAndCompare(page, REV_NEW_DOCX, REV_NEW_DOCX);
   await page.waitForFunction(
     () => {
       const diff = window.__cd?.diff;
@@ -723,7 +742,7 @@ try {
   );
 
   // --- export generates revisions by comparing edited vs original ---
-  await inputs.nth(0).setInputFiles(OLD_DOCX);
+  await uploadAndCompare(page, OLD_DOCX, REV_NEW_DOCX);
   await page.waitForFunction(
     () => {
       const files = Array.from(document.querySelectorAll('.pane-file')).map((el) => el.textContent ?? '');
@@ -829,7 +848,7 @@ try {
   );
 
   // Restore the left document to revision-new.docx for the following clean-export checks.
-  await inputs.nth(0).setInputFiles(REV_NEW_DOCX);
+  await uploadAndCompare(page, REV_NEW_DOCX, REV_NEW_DOCX);
   await page.waitForFunction(
     () => {
       const files = Array.from(document.querySelectorAll('.pane-file')).map((el) => el.textContent ?? '');

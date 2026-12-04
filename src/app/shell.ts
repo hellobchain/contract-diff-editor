@@ -10,7 +10,6 @@ import type { AppState } from './state';
 export type RuleName = 'whitespace' | 'fullwidth' | 'dates' | 'companyNames' | 'headersFooters';
 
 export interface ShellHandlers {
-  onFile(side: Side, file: File | null): void;
   onExport(side: Side): void;
   onExportRev(side: Side): void;
   onLang(code: Lang): void;
@@ -58,29 +57,6 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
   const title = h('h1');
   const subtitle = h('p');
 
-  const leftInput = h('input', {
-    attrs: { type: 'file', accept: '.docx,.doc' },
-    on: {
-      change: (event) => {
-        const input = event.currentTarget as HTMLInputElement;
-        handlers.onFile('left', input.files?.[0] ?? null);
-        input.value = '';
-      },
-    },
-  });
-  const rightInput = h('input', {
-    attrs: { type: 'file', accept: '.docx,.doc' },
-    on: {
-      change: (event) => {
-        const input = event.currentTarget as HTMLInputElement;
-        handlers.onFile('right', input.files?.[0] ?? null);
-        input.value = '';
-      },
-    },
-  });
-  const openLeftText = h('span');
-  const openRightText = h('span');
-
   const exportButtons = (['left', 'right'] as const).map((side) => ({
     side,
     button: h('button', {
@@ -116,8 +92,6 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
       h('div', {
         class: 'file-bar',
         children: [
-          h('label', { class: 'file-button', children: [openLeftText, leftInput] }),
-          h('label', { class: 'file-button', children: [openRightText, rightInput] }),
           ...exportButtons.map((entry) => entry.button),
           ...exportRevButtons.map((entry) => entry.button),
           langGroup,
@@ -248,8 +222,6 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
 
     setText(title, t('app.title'));
     setText(subtitle, t('app.subtitle'));
-    setText(openLeftText, t('file.openLeft'));
-    setText(openRightText, t('file.openRight'));
     for (const entry of exportButtons) {
       const editor = entry.side === 'left' ? current.leftEditor : current.rightEditor;
       setText(entry.button, t(entry.side === 'left' ? 'file.exportLeft' : 'file.exportRight'));

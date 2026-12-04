@@ -4,6 +4,7 @@ import { ConvertError, convertDocToDocx } from './convert';
 import { parseRules, runDiffJob } from './diff';
 import { DocStore, type DocSide } from './docs';
 import { MultipartError, parseMultipart, type MultipartPart } from './multipart';
+import { RecordStore } from './records';
 import { serveStatic } from './static';
 import { TaskQueue, TaskStore } from './tasks';
 
@@ -26,6 +27,7 @@ class HttpError extends Error {
 
 const store = new TaskStore(TASKS_DIR);
 const docs = new DocStore(DOCS_DIR);
+const records = new RecordStore(DOCS_DIR);
 const queue = new TaskQueue(store, (taskId, request, documents) =>
   runDiffJob({
     taskId,
@@ -210,6 +212,81 @@ async function handleConvert(req: IncomingMessage, res: ServerResponse): Promise
   res.end(converted);
 }
 
+async function handleRecords(
+  req: IncomingMessage,
+  res: ServerResponse,
+  segments: string[],
+): Promise<void> {
+  const [recordId] = segments;
+
+  if (!recordId) {
+    if (req.method === 'POST') {
+      const contentType = req.headers['content-type'] ?? '';
+      if (!/multipart\/form-data/i.test(contentType)) {
+        throw new HttpError(415, '仅支持 multipart/form-data');
+      }
+      const body = await readBody(req, MAX_UPLOAD_BYTES);
+      let parts: MultipartPart[];
+      try {
+        parts = parseMultipart(body, contentType);
+      } catch (error) {
+        if (error instanceof MultipartError) throw new HttpError(400, error.message);
+        throw error;
+      }
+      const left = parts.find((part) => part.name === 'left');
+      const right = parts.find((part) => part.name === 'right');
+      if (!left?.fileName || !right?.fileName) throw new HttpError(400, '缺少 left 或 right 文件');
+      assertDocx(left.data, 'left');
+      assertDocx(right.data, 'right');
+
+      const result = runDiffJob({
+        taskId: 'record',
+        leftBytes: left.data,
+        rightBytes: right.data,
+        leftFileName: left.fileName,
+        rightFileName: right.fileName,
+        rules: parseRules(undefined),
+        includeHeadersFooters: false,
+      });
+      const meta = await records.create({
+        leftName: left.fileName,
+        rightName: right.fileName,
+        leftBytes: left.data,
+        rightBytes: right.data,
+        similarity: result.similarity,
+        stats: result.stats,
+      });
+      sendJson(res, 201, meta);
+      return;
+    }
+    if (req.method === 'GET') {
+      sendJson(res, 200, await records.list());
+      return;
+    }
+    throw new HttpError(405, '仅支持 POST 或 GET');
+  }
+
+  if (!records.isRecordId(recordId)) throw new HttpError(404, '记录不存在');
+
+  if (req.method === 'GET') {
+    const loaded = await records.load(recordId);
+    if (!loaded) throw new HttpError(404, '记录不存在');
+    sendJson(res, 200, {
+      left: { name: loaded.left.name, bytes: Buffer.from(loaded.left.bytes).toString('base64') },
+      right: { name: loaded.right.name, bytes: Buffer.from(loaded.right.bytes).toString('base64') },
+    });
+    return;
+  }
+
+  if (req.method === 'DELETE') {
+    await records.remove(recordId);
+    res.writeHead(204).end();
+    return;
+  }
+
+  throw new HttpError(405, '仅支持 GET 或 DELETE');
+}
+
 async function handleApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -222,6 +299,10 @@ async function handleApi(
   }
   if (resource === 'convert') {
     await handleConvert(req, res);
+    return;
+  }
+  if (resource === 'records') {
+    await handleRecords(req, res, segments.slice(1));
     return;
   }
   if (resource !== 'tasks') throw new HttpError(404, '未知接口');
@@ -304,6 +385,7 @@ const server = createServer((req, res) => {
 
 await store.init();
 await docs.init();
+await records.init();
 const recovered = await store.recoverInterrupted();
 
 server.listen(PORT, HOST, () => {

@@ -3,5 +3,6 @@ dist/
 tasks/
 .qoder-office-docx-locks/
 .trae/
+.trae-html-share-packages/
 *.log
 docs/

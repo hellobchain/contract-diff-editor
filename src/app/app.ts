@@ -1,5 +1,6 @@
 import type { Side } from '../diff/locate';
 import { createI18n, type Lang } from '../i18n';
+import { msg } from '../i18nMessage';
 import { createActions } from './actions';
 import { createCards } from './cards';
 import type { AppContext } from './context';
@@ -14,6 +15,9 @@ export interface AppOptions {
   lang?: Lang;
   /** Pass `false` when the host owns the language and nothing should be persisted. */
   persistLang?: boolean;
+  /** When set, loads the left/right documents from this comparison record instead of the
+   *  current-session store. Used by the compare page. */
+  recordId?: string;
 }
 
 export interface AppInstance {
@@ -47,9 +51,6 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
   const panes = createPaneHost(ctx);
 
   const shell = createShell(ctx, {
-    onFile: (side, file) => {
-      void actions.openFile(side, file);
-    },
     onExport: (side) => {
       void actions.handleExport(side);
     },
@@ -166,13 +167,13 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
   root.replaceChildren(shell.root);
   ctx.notify();
 
-  // Restore previously uploaded documents from the server store so a refresh keeps them.
+  // Restore documents so a refresh keeps them: from a comparison record when `recordId` is
+  // set (compare page), otherwise from the current-session store.
   const restoreDocuments = async (): Promise<void> => {
-    const { createDocApi } = await import('./docApi');
-    const docApi = createDocApi();
-    const restoreSide = async (side: Side): Promise<void> => {
-      const doc = await docApi.load(side);
-      if (!doc) return;
+    const restoreSide = async (
+      side: Side,
+      doc: { name: string; bytes: ArrayBuffer; originalBytes: ArrayBuffer },
+    ): Promise<void> => {
       const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
         import('../docx/review'),
         import('../docx/format'),
@@ -197,10 +198,46 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
       ctx.state.activeId = null;
       ctx.state.cardOpen = false;
       ctx.state.keptLeft = new Set();
+      ctx.state.statusMessage = msg('msg.loaded', {
+        side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+        name: doc.name,
+        note: hasRevisions ? msg('msg.revisionNote') : '',
+      });
       ctx.notify();
       await ctx.hooks.loadDocument(side, doc.bytes);
     };
-    await Promise.all([restoreSide('left'), restoreSide('right')]);
+
+    if (options.recordId) {
+      const { createRecordApi } = await import('./recordApi');
+      const record = await createRecordApi().load(options.recordId);
+      if (record) {
+        await Promise.all([
+          restoreSide('left', {
+            name: record.left.name,
+            bytes: record.left.bytes,
+            originalBytes: record.left.bytes,
+          }),
+          restoreSide('right', {
+            name: record.right.name,
+            bytes: record.right.bytes,
+            originalBytes: record.right.bytes,
+          }),
+        ]);
+        ctx.state.dirty.left = false;
+        ctx.state.dirty.right = false;
+        actions.recompute();
+        return;
+      }
+    }
+
+    const { createDocApi } = await import('./docApi');
+    const docApi = createDocApi();
+    const restoreFromStore = async (side: Side): Promise<void> => {
+      const doc = await docApi.load(side);
+      if (!doc) return;
+      await restoreSide(side, doc);
+    };
+    await Promise.all([restoreFromStore('left'), restoreFromStore('right')]);
     ctx.state.dirty.left = false;
     ctx.state.dirty.right = false;
     actions.recompute();

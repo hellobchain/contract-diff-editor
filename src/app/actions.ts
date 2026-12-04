@@ -435,47 +435,55 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
         }
       }
       const displayName = isDoc ? file.name.replace(/\.doc$/i, '.docx') : file.name;
-      const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
-        import('../docx/review'),
-        import('../docx/format'),
-      ]);
-      const meta = inspectReview(bytes);
-      const hasRevisions = meta.revisions > 0;
-      const formats = hasRevisions ? null : readParagraphFormats(bytes);
-      if (side === 'left') {
-        state.leftBytes = bytes;
-        state.originalBytes.left = bytes;
-        state.leftName = displayName;
-        state.leftReady = false;
-        runtime.formatMaps.left = formats;
-        state.reviewMeta.left = meta;
-      } else {
-        state.rightBytes = bytes;
-        state.originalBytes.right = bytes;
-        state.rightName = displayName;
-        state.rightReady = false;
-        runtime.formatMaps.right = formats;
-        state.reviewMeta.right = meta;
-      }
-      state.diff = null;
-      state.activeId = null;
-      state.cardOpen = false;
-      state.dirty[side] = false;
-      state.keptLeft = new Set();
-      state.statusMessage = msg('msg.loaded', {
-        side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
-        name: displayName,
-        note: hasRevisions ? msg('msg.revisionNote') : '',
-      });
-      notify();
+      await loadRecordBytes(side, bytes, displayName);
       void docApi.save(side, { name: displayName, bytes, originalBytes: bytes });
-      await hooks.loadDocument(side, bytes);
     } catch (error) {
       state.statusMessage = msg('msg.readFailed', {
         error: error instanceof Error ? error.message : String(error),
       });
       notify();
     }
+  };
+
+  /**
+   * Parses document bytes, writes them into state and mounts them into a pane. Shared by
+   * the file-open flow and the compare page (which loads bytes from a stored record).
+   */
+  const loadRecordBytes = async (side: Side, bytes: ArrayBuffer, name: string): Promise<void> => {
+    const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
+      import('../docx/review'),
+      import('../docx/format'),
+    ]);
+    const meta = inspectReview(bytes);
+    const hasRevisions = meta.revisions > 0;
+    const formats = hasRevisions ? null : readParagraphFormats(bytes);
+    if (side === 'left') {
+      state.leftBytes = bytes;
+      state.originalBytes.left = bytes;
+      state.leftName = name;
+      state.leftReady = false;
+      runtime.formatMaps.left = formats;
+      state.reviewMeta.left = meta;
+    } else {
+      state.rightBytes = bytes;
+      state.originalBytes.right = bytes;
+      state.rightName = name;
+      state.rightReady = false;
+      runtime.formatMaps.right = formats;
+      state.reviewMeta.right = meta;
+    }
+    state.diff = null;
+    state.activeId = null;
+    state.cardOpen = false;
+    state.dirty[side] = false;
+    state.keptLeft = new Set();
+    state.statusMessage = msg('msg.loaded', {
+      side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+      name,
+      note: hasRevisions ? msg('msg.revisionNote') : '',
+    });
+    notify();
+    await hooks.loadDocument(side, bytes);
   };
 
   const handleExport = async (

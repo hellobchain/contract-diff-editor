@@ -347,6 +347,53 @@ try {
     `${convertUnavailable.status} ${await convertUnavailable.text()}`,
   );
 
+  // --- comparison records ---
+  const recForm = new FormData();
+  recForm.append('left', filePart(SAMPLE('complex-old.docx')), 'complex-old.docx');
+  recForm.append('right', filePart(SAMPLE('complex-new.docx')), 'complex-new.docx');
+  const recCreate = await fetch(`${BASE}/api/records`, { method: 'POST', body: recForm });
+  const recMeta = await readJson(recCreate);
+  check(
+    '创建比对记录返回 201 与统计',
+    recCreate.status === 201 &&
+      recMeta.id &&
+      recMeta.leftName === 'complex-old.docx' &&
+      recMeta.rightName === 'complex-new.docx' &&
+      recMeta.stats?.modified === 8 &&
+      recMeta.similarity?.ratio > 0,
+    JSON.stringify(recMeta),
+  );
+
+  const recList = await fetch(`${BASE}/api/records`);
+  const recListData = await readJson(recList);
+  check(
+    '列出比对记录',
+    recList.status === 200 &&
+      Array.isArray(recListData) &&
+      recListData.some((r) => r.id === recMeta.id),
+    JSON.stringify(recListData),
+  );
+
+  const recLoad = await fetch(`${BASE}/api/records/${recMeta.id}`);
+  const recLoaded = await readJson(recLoad);
+  check(
+    '获取比对记录返回左右文档',
+    recLoad.status === 200 &&
+      recLoaded.left?.name === 'complex-old.docx' &&
+      typeof recLoaded.left?.bytes === 'string' &&
+      recLoaded.left.bytes.startsWith('UEs') &&
+      recLoaded.right?.name === 'complex-new.docx',
+    JSON.stringify({ left: recLoaded.left?.name, right: recLoaded.right?.name }),
+  );
+
+  const recMissing = await fetch(`${BASE}/api/records/not-a-uuid`);
+  check('未知记录返回 404', recMissing.status === 404, String(recMissing.status));
+
+  const recDelete = await fetch(`${BASE}/api/records/${recMeta.id}`, { method: 'DELETE' });
+  check('删除记录返回 204', recDelete.status === 204, String(recDelete.status));
+  const recAfterDelete = await fetch(`${BASE}/api/records/${recMeta.id}`);
+  check('删除后获取返回 404', recAfterDelete.status === 404, String(recAfterDelete.status));
+
   // --- static hosting ---
   const index = await fetch(`${BASE}/`);
   const indexBody = await index.text();

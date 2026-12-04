@@ -1,5 +1,43 @@
-/* Standalone page scaffold. The app itself is scoped under `.app`, so a host project only
-   needs `styles.css` plus a container with a definite height. */
+/* ============================================================================
+   Standalone page scaffold. The app itself is scoped under `.app`, so a host
+   project only needs `styles.css` plus a container with a definite height.
+   The design tokens live on `:root` so both the `.app` editor and the global
+   `.page` views (upload / records / compare) share one palette.
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+  /* Palette — deep ink + indigo, warm paper surfaces */
+  --bg: #eef0f3;
+  --panel: #ffffff;
+  --panel-soft: #f8f9fb;
+  --border: #e2e5ea;
+  --border-strong: #d3d8e0;
+  --ink: #1a2233;
+  --ink-soft: #2b3446;
+  --muted: #5b6472;
+  --muted-2: #8a93a3;
+  --accent: #4f46e5;
+  --accent-strong: #4338ca;
+  --accent-soft: #eef0fe;
+  --accent-ink: #3730a3;
+  --del: #dc2626;
+  --del-soft: #fef2f2;
+  --add: #16a34a;
+  --add-soft: #f0fdf4;
+  --warn: #d97706;
+  --warn-soft: #fffbeb;
+  --header: #111827;
+  --header-ink: #f8fafc;
+  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.06);
+  --shadow-md: 0 4px 16px rgba(17, 24, 39, 0.1);
+  --shadow-lg: 0 12px 32px rgba(17, 24, 39, 0.16);
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-lg: 12px;
+  --font: 'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+}
+
 html,
 body,
 #root {
@@ -8,5 +46,6 @@ body,
 }
 
 body {
-  background: #eef0f3;
+  background: var(--bg);
+  font-family: var(--font);
 }
