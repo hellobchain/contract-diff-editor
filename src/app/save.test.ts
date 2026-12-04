@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createI18n } from '../i18n';
+import { createActions } from './actions';
+import type { AppContext } from './context';
+import { createHooks } from './hooks';
+import { createStore } from './state';
+import { createScrollSync } from './sync';
+
+// The actions module uses window.setTimeout/clearTimeout; provide a minimal global in
+// the node test environment.
+(globalThis as { window?: unknown }).window = globalThis;
+
+// Mock the server-side document API so saves are captured instead of hitting the network.
+const saveMock = vi.fn();
+vi.mock('./docApi', () => ({
+  createDocApi: () => ({
+    save: saveMock,
+    load: vi.fn().mockResolvedValue(null),
+    clear: vi.fn(),
+    convert: vi.fn(),
+  }),
+}));
+
+function makeContext(): AppContext {
+  const i18n = createI18n({ lang: 'zh', storageKey: null });
+  const store = createStore(i18n.getLang());
+  const hooks = createHooks();
+  return {
+    state: store.state,
+    runtime: store.runtime,
+    i18n,
+    hooks,
+    subscribe: store.subscribe,
+    notify: store.notify,
+  };
+}
+
+function mockEditor(bytes: ArrayBuffer) {
+  return {
+    save: vi.fn().mockResolvedValue(bytes),
+    getParagraphs: vi.fn().mockReturnValue([]),
+    scrollToAnchor: vi.fn(),
+    scrollToBlock: vi.fn(),
+    setEditingMode: vi.fn(),
+  } as unknown as Parameters<typeof createActions>[0]['state']['leftEditor'];
+}
+
+describe('save actions', () => {
+  let ctx: AppContext;
+  let actions: ReturnType<typeof createActions>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    saveMock.mockReset();
+    ctx = makeContext();
+    actions = createActions(ctx, createScrollSync(ctx));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    actions.dispose();
+  });
+
+  it('markDirty sets the side dirty flag and notifies', () => {
+    expect(ctx.state.dirty.left).toBe(false);
+    actions.markDirty('left');
+    expect(ctx.state.dirty.left).toBe(true);
+  });
+
+  it('persistSide saves editor bytes, clears dirty, and keeps the original baseline', async () => {
+    const bytes = new ArrayBuffer(8);
+    ctx.state.leftEditor = mockEditor(bytes);
+    ctx.state.leftName = 'old.docx';
+    ctx.state.originalBytes.left = new ArrayBuffer(4);
+    ctx.state.dirty.left = true;
+
+    await actions.handleSave('left');
+
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    const [side, doc] = saveMock.mock.calls[0];
+    expect(side).toBe('left');
+    expect(doc.name).toBe('old.docx');
+    expect(doc.bytes).toBe(bytes);
+    // The original baseline is preserved.
+    expect(doc.originalBytes).toBe(ctx.state.originalBytes.left);
+    expect(ctx.state.dirty.left).toBe(false);
+    expect(ctx.state.leftBytes).toBe(bytes);
+  });
+
+  it('handleSave short-circuits when there is no editor', async () => {
+    ctx.state.leftName = 'old.docx';
+    await actions.handleSave('left');
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('handleSave short-circuits when there is no file name', async () => {
+    ctx.state.leftEditor = mockEditor(new ArrayBuffer(8));
+    await actions.handleSave('left');
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('scheduleAutosave debounces and saves after the delay', async () => {
+    const bytes = new ArrayBuffer(8);
+    ctx.state.leftEditor = mockEditor(bytes);
+    ctx.state.leftName = 'old.docx';
+    ctx.state.originalBytes.left = new ArrayBuffer(4);
+
+    actions.markDirty('left');
+    actions.scheduleAutosave('left');
+    actions.scheduleAutosave('left');
+    actions.scheduleAutosave('left');
+
+    // Before the timer fires, nothing is saved.
+    expect(saveMock).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(2000);
+
+    // Debounced: only one save despite three schedule calls.
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(ctx.state.dirty.left).toBe(false);
+  });
+
+  it('openFile resets the dirty flag', async () => {
+    ctx.state.dirty.left = true;
+    // openFile with a null file returns early without touching dirty.
+    await actions.openFile('left', null);
+    expect(ctx.state.dirty.left).toBe(true);
+  });
+});

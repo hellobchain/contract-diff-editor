@@ -10,8 +10,8 @@ export interface AppHooks {
   onEditor(side: Side, editor: DocxEditorInstance | null): void;
   /** The document finished opening and the pane badge can flip to ready. */
   onReady(side: Side): void;
-  /** The editor reported a document change. */
-  onChange(): void;
+  /** The editor reported a document change on the given side. */
+  onChange(side: Side): void;
   /** The pane DOM changed, so scroll sync and card anchors must be re-resolved. */
   onPaneLayout(): void;
   /** Mounts a document into a pane. */

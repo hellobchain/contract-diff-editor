@@ -79,6 +79,9 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
     onClick: actions.onPaneClick,
     onToggleEdit: actions.toggleEditMode,
     onToggleTrack: actions.toggleTrackChanges,
+    onSave: (side: Side) => {
+      void actions.handleSave(side);
+    },
     onStepReview: (side: Side, direction: 1 | -1) => {
       void actions.stepReview(side, direction);
     },
@@ -122,7 +125,11 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
     else ctx.state.rightReady = true;
     ctx.notify();
   };
-  hooks.onChange = () => actions.scheduleRecompute();
+  hooks.onChange = (side) => {
+    actions.scheduleRecompute();
+    actions.markDirty(side);
+    actions.scheduleAutosave(side);
+  };
   hooks.onPaneLayout = () => {
     sync.rebind();
     ctx.notify();
@@ -191,6 +198,8 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
       await ctx.hooks.loadDocument(side, doc.bytes);
     };
     await Promise.all([restoreSide('left'), restoreSide('right')]);
+    ctx.state.dirty.left = false;
+    ctx.state.dirty.right = false;
     actions.recompute();
   };
   void restoreDocuments();

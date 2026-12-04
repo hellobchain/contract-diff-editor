@@ -45,6 +45,8 @@ export interface AppState {
   reviewMeta: { left: ReviewMeta | null; right: ReviewMeta | null };
   /** Index of the currently selected revision for per-side navigation. */
   reviewIndex: { left: number; right: number };
+  /** Whether each side has unsaved edits since the last save. */
+  dirty: { left: boolean; right: boolean };
   cardOpen: boolean;
 }
 
@@ -56,6 +58,7 @@ export interface AppRuntime {
   paneScroll: { left: number; right: number };
   syncHandle: ScrollSyncHandle | null;
   debounceTimer: number;
+  autosaveTimer: number;
   cardFrame: number;
   pressedBlockId: { side: Side; blockId: string } | null;
 }
@@ -98,6 +101,7 @@ export function createStore(lang: Lang): AppStore {
     activePane: 'left',
     reviewMeta: { left: null, right: null },
     reviewIndex: { left: 0, right: 0 },
+    dirty: { left: false, right: false },
     cardOpen: false,
   };
 
@@ -108,6 +112,7 @@ export function createStore(lang: Lang): AppStore {
     paneScroll: { left: 0, right: 0 },
     syncHandle: null,
     debounceTimer: 0,
+    autosaveTimer: 0,
     cardFrame: 0,
     pressedBlockId: null,
   };

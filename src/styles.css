@@ -512,6 +512,29 @@
   align-items: center;
 }
 
+.app .pane-save {
+  background: var(--accent-soft);
+  border-color: #c7d2fe;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.app .pane-save:hover:not(:disabled) {
+  background: #e0e7ff;
+  border-color: #a5b4fc;
+}
+
+.app .pane-dirty {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  border: 1px solid #fde68a;
+  color: #b45309;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
 .app .pane-review {
   font-size: 11px;
   padding: 2px 8px;

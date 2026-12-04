@@ -39,6 +39,9 @@ export interface Actions {
   toggleEditMode(side: Side): void;
   toggleTrackChanges(side: Side): void;
   toggleSyncScroll(): void;
+  handleSave(side: Side): Promise<void>;
+  markDirty(side: Side): void;
+  scheduleAutosave(side: Side): void;
   stepReview(side: Side, direction: 1 | -1): void;
   resolveReview(side: Side, action: 'accept' | 'reject'): Promise<void>;
   resolveAllReview(side: Side, action: 'accept' | 'reject'): Promise<void>;
@@ -348,6 +351,62 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     notify();
   };
 
+  const AUTOSAVE_DELAY = 2000;
+
+  /**
+   * Persists a side's current editor bytes to the server store and refreshes the in-memory
+   * bytes. Revisions are kept as-is (no strip), and the original baseline is left untouched.
+   * Returns false when there is no editor or file name to save.
+   */
+  const persistSide = async (side: Side): Promise<boolean> => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    const name = side === 'left' ? state.leftName : state.rightName;
+    if (!editor || !name) return false;
+    const saved = await editor.save();
+    const bytes = saved;
+    if (side === 'left') state.leftBytes = bytes;
+    else state.rightBytes = bytes;
+    state.dirty[side] = false;
+    await docApi.save(side, { name, bytes, originalBytes: state.originalBytes[side] ?? bytes });
+    return true;
+  };
+
+  const handleSave = async (side: Side): Promise<void> => {
+    if (state.busy) return;
+    state.busy = true;
+    notify();
+    try {
+      await persistSide(side);
+      state.statusMessage = msg('msg.saved', {
+        side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+      });
+    } catch (error) {
+      state.statusMessage = msg('msg.saveFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      state.busy = false;
+      notify();
+    }
+  };
+
+  const markDirty = (side: Side): void => {
+    if (state.dirty[side]) return;
+    state.dirty[side] = true;
+    notify();
+  };
+
+  /** Debounced autosave; failures are silent so typing is never interrupted. */
+  const scheduleAutosave = (side: Side): void => {
+    if (runtime.autosaveTimer) window.clearTimeout(runtime.autosaveTimer);
+    runtime.autosaveTimer = window.setTimeout(() => {
+      runtime.autosaveTimer = 0;
+      void persistSide(side).catch(() => {
+        // Best-effort; the dirty flag stays set so a manual save can retry.
+      });
+    }, AUTOSAVE_DELAY);
+  };
+
   const openFile = async (side: Side, file: File | null): Promise<void> => {
     if (!file) return;
     const lower = file.name.toLowerCase();
@@ -399,6 +458,7 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
       state.diff = null;
       state.activeId = null;
       state.cardOpen = false;
+      state.dirty[side] = false;
       state.keptLeft = new Set();
       state.statusMessage = msg('msg.loaded', {
         side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
@@ -587,6 +647,7 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     state.activeId = null;
     state.cardOpen = false;
     state.keptLeft = new Set();
+    state.dirty[side] = false;
     notify();
     const name = side === 'left' ? state.leftName : state.rightName;
     const originalBytes = state.originalBytes[side];
@@ -766,6 +827,8 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
   const dispose = (): void => {
     if (runtime.debounceTimer) window.clearTimeout(runtime.debounceTimer);
     runtime.debounceTimer = 0;
+    if (runtime.autosaveTimer) window.clearTimeout(runtime.autosaveTimer);
+    runtime.autosaveTimer = 0;
     highlightToken += 1;
   };
 
@@ -788,6 +851,9 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     toggleEditMode,
     toggleTrackChanges,
     toggleSyncScroll,
+    handleSave,
+    markDirty,
+    scheduleAutosave,
     stepReview,
     resolveReview,
     resolveAllReview,

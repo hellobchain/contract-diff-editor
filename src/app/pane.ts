@@ -21,6 +21,8 @@ export interface Pane {
   badgeEl: HTMLElement;
   modeEl: HTMLButtonElement;
   trackEl: HTMLButtonElement;
+  saveEl: HTMLButtonElement;
+  dirtyEl: HTMLElement;
   revPrevEl: HTMLButtonElement;
   revNextEl: HTMLButtonElement;
   revCountEl: HTMLElement;
@@ -42,6 +44,7 @@ export interface PaneHandlers {
   onClick(side: Side, event: MouseEvent): void;
   onToggleEdit(side: Side): void;
   onToggleTrack(side: Side): void;
+  onSave(side: Side): void;
   onStepReview(side: Side, direction: 1 | -1): void;
   onResolveReview(side: Side, action: 'accept' | 'reject'): void;
   onResolveAllReview(side: Side, action: 'accept' | 'reject'): void;
@@ -87,6 +90,12 @@ export function createPaneHost(ctx: AppContext): PaneHost {
       attrs: { type: 'button', title: t('pane.trackTitle') },
       on: { click: () => handlers.onToggleTrack(side) },
     });
+    const saveEl = h('button', {
+      class: 'pane-save',
+      attrs: { type: 'button', title: t('pane.saveTitle') },
+      on: { click: () => handlers.onSave(side) },
+    });
+    const dirtyEl = h('span', { class: 'pane-dirty', attrs: { title: t('pane.unsavedTitle') } });
     const revPrevEl = h('button', {
       class: 'pane-rev-nav',
       attrs: { type: 'button', title: t('pane.revPrev') },
@@ -173,7 +182,7 @@ export function createPaneHost(ctx: AppContext): PaneHost {
           class: 'pane-head',
           children: [
             h('div', { class: 'pane-title', children: [nameEl, fileEl, reviewEl] }),
-            h('div', { class: 'pane-tools', children: [modeEl, trackEl, badgeEl] }),
+            h('div', { class: 'pane-tools', children: [modeEl, trackEl, saveEl, dirtyEl, badgeEl] }),
           ],
         }),
         revBar,
@@ -191,6 +200,8 @@ export function createPaneHost(ctx: AppContext): PaneHost {
       badgeEl,
       modeEl,
       trackEl,
+      saveEl,
+      dirtyEl,
       revPrevEl,
       revNextEl,
       revCountEl,
@@ -240,6 +251,13 @@ export function createPaneHost(ctx: AppContext): PaneHost {
     pane.trackEl.setAttribute('aria-pressed', String(tracking));
     pane.trackEl.title = t('pane.trackTitle');
     setDisabled(pane.trackEl, !editor || state.busy);
+
+    const dirty = state.dirty[side];
+    setText(pane.saveEl, t('pane.save'));
+    pane.saveEl.title = t('pane.saveTitle');
+    setDisabled(pane.saveEl, !editor || state.busy || !dirty);
+    pane.dirtyEl.hidden = !dirty;
+    if (dirty) setText(pane.dirtyEl, t('pane.unsaved'));
 
     const meta = state.reviewMeta[side];
     const hasRevisions = Boolean(meta && meta.revisions > 0);
@@ -317,7 +335,7 @@ export function createPaneHost(ctx: AppContext): PaneHost {
         if (token === pane.token) hooks.onReady(pane.side);
       },
       onChange: () => {
-        if (token === pane.token) hooks.onChange();
+        if (token === pane.token) hooks.onChange(pane.side);
       },
     });
     pane.editor = mounted;

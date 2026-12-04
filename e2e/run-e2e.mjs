@@ -749,6 +749,72 @@ try {
   check('编辑左侧文档文本', edited);
   await page.waitForTimeout(800);
 
+  // --- manual save: dirty marker appears, save persists to the server store ---
+  const dirtyAfterEdit = await page.evaluate(() => {
+    const dirty = document.querySelector('.pane[data-side="left"] .pane-dirty');
+    const saveBtn = document.querySelector('.pane[data-side="left"] .pane-save');
+    return {
+      dirtyVisible: dirty ? getComputedStyle(dirty).display !== 'none' : false,
+      saveDisabled: saveBtn ? saveBtn.disabled : true,
+    };
+  });
+  check(
+    '编辑后显示未保存标记且保存按钮可用',
+    dirtyAfterEdit.dirtyVisible === true && dirtyAfterEdit.saveDisabled === false,
+    JSON.stringify(dirtyAfterEdit),
+  );
+
+  await page.locator('.pane[data-side="left"] .pane-save').click();
+  await page.waitForTimeout(600);
+  const savedState = await page.evaluate(() => {
+    const dirty = document.querySelector('.pane[data-side="left"] .pane-dirty');
+    const message = document.querySelector('.status-message')?.textContent ?? '';
+    return {
+      dirtyHidden: dirty ? getComputedStyle(dirty).display === 'none' : true,
+      message,
+    };
+  });
+  check(
+    '手动保存后未保存标记消失且提示已保存',
+    savedState.dirtyHidden === true && savedState.message.includes('已保存'),
+    JSON.stringify(savedState),
+  );
+
+  // The server store should now hold the edited bytes.
+  const savedDoc = await fetch(`${APP_URL}api/docs/left`);
+  const savedBytes = Buffer.from(await savedDoc.arrayBuffer());
+  const savedXml = readZipEntry(savedBytes, 'word/document.xml').toString('utf8');
+  check(
+    '服务端文档已更新为编辑后的内容',
+    savedDoc.status === 200 && savedXml.includes('恒远智能装备有限公司'),
+    `${savedDoc.status} ${savedXml.includes('恒远智能装备有限公司')}`,
+  );
+
+  // --- autosave: edit again, wait past the debounce, server updates without clicking save ---
+  const editedAgain = await page.evaluate(() => {
+    const left = window.__cd.left;
+    const paras = left.getParagraphs();
+    const target = paras.find((p) => p.acceptedText.includes('乙方：恒远智能装备有限公司'));
+    if (!target) return false;
+    const result = left.exec({
+      type: 'replaceAcceptedText',
+      match: { blockId: target.blockId, start: 0, length: target.acceptedText.length, expectedText: target.acceptedText },
+      text: '乙方：恒远智能科技有限公司',
+    });
+    return result.ok;
+  });
+  check('再次编辑左侧文档文本', editedAgain);
+  // Wait past the 2s autosave debounce.
+  await page.waitForTimeout(2600);
+  const autosavedDoc = await fetch(`${APP_URL}api/docs/left`);
+  const autosavedBytes = Buffer.from(await autosavedDoc.arrayBuffer());
+  const autosavedXml = readZipEntry(autosavedBytes, 'word/document.xml').toString('utf8');
+  check(
+    '自动保存后服务端文档已更新',
+    autosavedDoc.status === 200 && autosavedXml.includes('恒远智能科技有限公司'),
+    `${autosavedDoc.status} ${autosavedXml.includes('恒远智能科技有限公司')}`,
+  );
+
   const genDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
   await page.getByRole('button', { name: '导出左文档(含修订)' }).click();
   const genDownload = await genDownloadPromise;
