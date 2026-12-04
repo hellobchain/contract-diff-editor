@@ -39,6 +39,7 @@ export function createScrollSync(ctx: AppContext): ScrollSync {
 
   const rebind = (): void => {
     unbind();
+    if (!state.syncScroll) return;
     if (!state.leftEditor || !state.rightEditor) return;
     const leftEl = scrollContainerOf('left');
     const rightEl = scrollContainerOf('right');

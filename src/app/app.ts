@@ -53,6 +53,9 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
     onExport: (side) => {
       void actions.handleExport(side);
     },
+    onExportRev: (side) => {
+      void actions.handleExport(side, { keepRevisions: true });
+    },
     onLang: actions.onLangChange,
     onStep: actions.step,
     onAcceptRight: () => {
@@ -65,6 +68,7 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
     onKeepAll: actions.handleKeepAll,
     onRecompute: () => actions.recompute(true),
     onReport: actions.handleExportReport,
+    onToggleSync: actions.toggleSyncScroll,
     onRule: actions.onRuleChange,
     onCompany: actions.onCompanyInput,
     onSwitchPane: actions.switchPane,
@@ -73,6 +77,17 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
   const paneHandlers = {
     onPointerDown: actions.onPanePointerDown,
     onClick: actions.onPaneClick,
+    onToggleEdit: actions.toggleEditMode,
+    onToggleTrack: actions.toggleTrackChanges,
+    onStepReview: (side: Side, direction: 1 | -1) => {
+      void actions.stepReview(side, direction);
+    },
+    onResolveReview: (side: Side, action: 'accept' | 'reject') => {
+      void actions.resolveReview(side, action);
+    },
+    onResolveAllReview: (side: Side, action: 'accept' | 'reject') => {
+      void actions.resolveAllReview(side, action);
+    },
   };
   const paneViews: Record<Side, ReturnType<typeof panes.create>> = {
     left: panes.create('left', paneHandlers),

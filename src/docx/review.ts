@@ -110,52 +110,94 @@ function isWordElement(element: Element): boolean {
   return element.namespaceURI === DECLARED_NAMESPACE || element.prefix === 'w';
 }
 
-function acceptChildren(parent: Element, counters: StripCounters): void {
+export type ResolveDirection = 'accept' | 'reject';
+
+/**
+ * Resolve tracked changes in one direction. `'accept'` keeps insertions and drops deletions;
+ * `'reject'` drops insertions and keeps deletions. Property-change records and range markers
+ * are removed either way; table-structure revisions are reduced to plain content and counted.
+ * When `onlyId` is given, only the change with that `w:id` is resolved and everything else is
+ * left untouched (used for single-change accept/reject).
+ */
+function resolveChildren(
+  parent: Element,
+  counters: StripCounters,
+  direction: ResolveDirection,
+  onlyId?: string,
+): void {
   for (const child of Array.from(parent.children)) {
     if (!isWordElement(child)) {
-      acceptChildren(child, counters);
+      resolveChildren(child, counters, direction, onlyId);
       continue;
     }
     const name = child.localName;
-    if (name === 'ins' || name === 'moveTo') {
+    const isInsert = name === 'ins' || name === 'moveTo';
+    const isDelete = name === 'del' || name === 'moveFrom';
+    if (isInsert || isDelete) {
+      const id = child.getAttribute('w:id') ?? child.getAttribute('id') ?? '';
+      if (onlyId !== undefined && id !== onlyId) {
+        resolveChildren(child, counters, direction, onlyId);
+        continue;
+      }
       counters.removed += 1;
       if (child.childElementCount === 0 && isParagraphMark(child)) counters.structural += 1;
-      const moved = Array.from(child.childNodes);
-      for (const node of moved) parent.insertBefore(node, child);
-      parent.removeChild(child);
-      for (const node of moved) {
-        if (node.nodeType === 1) acceptChildren(node as Element, counters);
+      // Accept keeps insertions and drops deletions; reject does the opposite.
+      const keep = direction === 'accept' ? isInsert : isDelete;
+      if (keep) {
+        const moved = Array.from(child.childNodes);
+        for (const node of moved) parent.insertBefore(node, child);
+        parent.removeChild(child);
+        for (const node of moved) {
+          if (node.nodeType === 1) resolveChildren(node as Element, counters, direction, onlyId);
+        }
+        // When a deletion is kept (reject), its `w:delText` runs become plain text.
+        if (isDelete) {
+          const renameDelText = (node: Element): void => {
+            for (const item of Array.from(node.children)) {
+              if (item.localName === 'delText') {
+                const t = node.ownerDocument.createElementNS(item.namespaceURI, 'w:t');
+                t.textContent = item.textContent;
+                node.replaceChild(t, item);
+              } else {
+                renameDelText(item);
+              }
+            }
+          };
+          for (const node of moved) {
+            if (node.nodeType === 1) renameDelText(node as Element);
+          }
+        }
+      } else {
+        parent.removeChild(child);
       }
       continue;
     }
-    if (name === 'del' || name === 'moveFrom') {
-      counters.removed += 1;
-      if (child.childElementCount === 0 && isParagraphMark(child)) counters.structural += 1;
-      parent.removeChild(child);
-      continue;
-    }
-    if (CHANGE_NAMES.has(name) || RANGE_MARKERS.has(name)) {
+    if (onlyId === undefined && (CHANGE_NAMES.has(name) || RANGE_MARKERS.has(name))) {
       counters.removed += 1;
       parent.removeChild(child);
       continue;
     }
-    if (STRUCTURAL_NAMES.has(name)) {
+    if (onlyId === undefined && STRUCTURAL_NAMES.has(name)) {
       counters.removed += 1;
       counters.structural += 1;
       parent.removeChild(child);
       continue;
     }
-    acceptChildren(child, counters);
+    resolveChildren(child, counters, direction, onlyId);
   }
 }
 
-function acceptPartMarkup(xml: string): { xml: string; changed: boolean; counters: StripCounters } {
+function resolvePartMarkup(
+  xml: string,
+  direction: ResolveDirection,
+  onlyId?: string,
+): { xml: string; changed: boolean; counters: StripCounters } {
   const counters: StripCounters = { removed: 0, structural: 0 };
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length > 0 || !doc.documentElement) {
     return { xml, changed: false, counters };
   }
-  acceptChildren(doc.documentElement, counters);
+  resolveChildren(doc.documentElement, counters, direction, onlyId);
   if (counters.removed === 0) return { xml, changed: false, counters };
   return {
     xml: new XMLSerializer().serializeToString(doc),
@@ -165,12 +207,17 @@ function acceptPartMarkup(xml: string): { xml: string; changed: boolean; counter
 }
 
 /**
- * Accept every tracked change in the exported bytes: insertions are kept, deletions are
- * dropped, property-change records are removed, and comments stay untouched. Paragraph-mark
- * and table-structure revisions are reduced to plain content and counted separately,
- * because their full accept semantics (merging paragraphs, dropping rows) are not modelled.
+ * Resolve every tracked change in the exported bytes in one direction. `'accept'` keeps
+ * insertions and drops deletions; `'reject'` drops insertions and keeps deletions.
+ * Property-change records are removed, and comments stay untouched. Paragraph-mark and
+ * table-structure revisions are reduced to plain content and counted separately, because
+ * their full accept semantics (merging paragraphs, dropping rows) are not modelled.
  */
-export function stripRevisions(bytes: ArrayBuffer | Uint8Array): StripOutcome {
+function resolveRevisions(
+  bytes: ArrayBuffer | Uint8Array,
+  direction: ResolveDirection,
+  onlyId?: string,
+): StripOutcome {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   try {
     const archive = readZip(data);
@@ -187,7 +234,7 @@ export function stripRevisions(bytes: ArrayBuffer | Uint8Array): StripOutcome {
       if (!STORY_PART.test(name)) continue;
       const current = entries.get(name);
       if (!current) continue;
-      const result = acceptPartMarkup(decoder.decode(current));
+      const result = resolvePartMarkup(decoder.decode(current), direction, onlyId);
       if (!result.changed) continue;
       removed += result.counters.removed;
       structural += result.counters.structural;
@@ -204,4 +251,95 @@ export function stripRevisions(bytes: ArrayBuffer | Uint8Array): StripOutcome {
       error: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/** Accept every tracked change: insertions are kept, deletions are dropped. */
+export function stripRevisions(bytes: ArrayBuffer | Uint8Array): StripOutcome {
+  return resolveRevisions(bytes, 'accept');
+}
+
+/** Reject every tracked change: insertions are dropped, deletions are kept. */
+export function rejectRevisions(bytes: ArrayBuffer | Uint8Array): StripOutcome {
+  return resolveRevisions(bytes, 'reject');
+}
+
+/** Accept or reject a single tracked change by its `w:id`. */
+export function resolveRevisionById(
+  bytes: ArrayBuffer | Uint8Array,
+  id: string,
+  direction: ResolveDirection,
+): StripOutcome {
+  return resolveRevisions(bytes, direction, id);
+}
+
+/** One tracked change enumerated from the OOXML package, for navigation and single resolution. */
+export interface RevisionEntry {
+  /** The `w:id` of the change, unique within its part. */
+  id: string;
+  /** The story part that holds the change, e.g. `/word/document.xml`. */
+  partName: string;
+  /** `ins` | `del` | `moveFrom` | `moveTo`. */
+  kind: string;
+  /** The text the change covers (inserted or deleted content), for display. */
+  text: string;
+}
+
+const REVISION_WRAPPERS = new Set(['ins', 'del', 'moveFrom', 'moveTo']);
+
+function collectRevisionText(node: OoxmlElement): string {
+  let text = '';
+  const visit = (item: OoxmlElement): void => {
+    for (const child of item.children) {
+      if (child.kind === 'textValue') {
+        text += child.value;
+        continue;
+      }
+      if (!isElement(child)) continue;
+      if (child.localName === 't' || child.localName === 'delText') {
+        for (const leaf of child.children) {
+          if (leaf.kind === 'textValue') text += leaf.value;
+        }
+      } else {
+        visit(child);
+      }
+    }
+  };
+  visit(node);
+  return text;
+}
+
+/**
+ * Enumerate every tracked change in the package in document order. Unlike `getReviewItems`
+ * (which needs the commercial review module), this reads the OOXML directly, so it works on
+ * the free tier. The `id` is the `w:id` of the change, unique within its part.
+ */
+export function listRevisions(bytes: ArrayBuffer | Uint8Array): RevisionEntry[] {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const entries: RevisionEntry[] = [];
+  try {
+    const opened = readOoxmlPackage(data);
+    if (!opened.ok) return entries;
+    const visit = (node: OoxmlElement, partName: string): void => {
+      for (const item of node.children) {
+        if (!isElement(item)) continue;
+        if (REVISION_WRAPPERS.has(item.localName)) {
+          const id = item.attributes.find((attr) => attr.localName === 'id')?.value ?? '';
+          entries.push({
+            id,
+            partName,
+            kind: item.localName,
+            text: collectRevisionText(item),
+          });
+        }
+        visit(item, partName);
+      }
+    };
+    for (const part of opened.package.parts.values()) {
+      if (!STORY_PART.test(part.name)) continue;
+      visit(part.root, part.name);
+    }
+  } catch {
+    return entries;
+  }
+  return entries;
 }

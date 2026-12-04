@@ -63,7 +63,7 @@ function detailText(page, selector) {
 async function seekChunk(page, predicate, maxSteps = 40) {
   for (let step = 0; step < maxSteps; step += 1) {
     if (await predicate()) return true;
-    await page.getByRole('button', { name: '下一处' }).click();
+    await page.getByRole('button', { name: '下一处', exact: true }).click();
     await page.waitForTimeout(120);
   }
   return false;
@@ -150,7 +150,7 @@ try {
     check('格式差异高亮已渲染', initial.highlightFormat >= 2, String(initial.highlightFormat));
 
     const beforeScroll = initial.scrolls;
-    await page.getByRole('button', { name: '下一处' }).click();
+    await page.getByRole('button', { name: '下一处', exact: true }).click();
     await page.waitForTimeout(900);
     const afterScroll = await page.evaluate(() =>
       Array.from(document.querySelectorAll('.docx-editor__scroll-container')).map((el) => el.scrollTop),
@@ -445,7 +445,7 @@ try {
 
   const downloadDir = mkdtempSync(path.join(tmpdir(), 'contract-diff-e2e-'));
   const downloadPromise = page.waitForEvent('download', { timeout: 30_000 });
-  await page.getByRole('button', { name: '导出左文档' }).click();
+  await page.getByRole('button', { name: '导出左文档', exact: true }).click();
   const download = await downloadPromise;
   const exportPath = path.join(downloadDir, download.suggestedFilename());
   await download.saveAs(exportPath);
@@ -457,7 +457,7 @@ try {
   );
 
   const rightDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
-  await page.getByRole('button', { name: '导出右文档' }).click();
+  await page.getByRole('button', { name: '导出右文档', exact: true }).click();
   const rightDownload = await rightDownloadPromise;
   const rightExportPath = path.join(downloadDir, `right-${rightDownload.suggestedFilename()}`);
   await rightDownload.saveAs(rightExportPath);
@@ -647,8 +647,71 @@ try {
   );
   await page.waitForTimeout(600);
 
+  // --- track-changes mode toggle, revision navigation, and revision export ---
+  const trackButtons = page.locator('.pane-track');
+  const trackInitial = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.pane-track')).map((el) => ({
+      text: el.textContent ?? '',
+      pressed: el.getAttribute('aria-pressed'),
+    })),
+  );
+  check(
+    '修订模式默认开启',
+    trackInitial.length === 2 &&
+      trackInitial.every((entry) => entry.text.includes('开') && entry.pressed === 'true'),
+    JSON.stringify(trackInitial),
+  );
+  await trackButtons.nth(0).click();
+  await page.waitForTimeout(200);
+  const trackAfter = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.pane-track')).map((el) => ({
+      text: el.textContent ?? '',
+      pressed: el.getAttribute('aria-pressed'),
+    })),
+  );
+  check(
+    '关闭左侧修订模式',
+    trackAfter[0].text.includes('关') &&
+      trackAfter[0].pressed === 'false' &&
+      trackAfter[1].text.includes('开') &&
+      trackAfter[1].pressed === 'true',
+    JSON.stringify(trackAfter),
+  );
+  await trackButtons.nth(0).click();
+  await page.waitForTimeout(200);
+
+  // Revision navigation: both sides hold revision-new.docx (5 revisions).
+  const revCountBefore = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.pane-rev-count')).map((el) => el.textContent ?? ''),
+  );
+  check(
+    '修订导航显示计数',
+    revCountBefore.length === 2 && revCountBefore.every((text) => text.includes('/')),
+    JSON.stringify(revCountBefore),
+  );
+  await page.locator('.pane').nth(0).locator('.pane-rev-nav').nth(1).click();
+  await page.waitForTimeout(200);
+  const revStepMessage = await page.evaluate(
+    () => document.querySelector('.status-message')?.textContent ?? '',
+  );
+  check('修订导航更新状态提示', revStepMessage.includes('修订'), revStepMessage);
+
+  // Export with revisions keeps the tracked-change markers.
+  const revDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
+  await page.getByRole('button', { name: '导出左文档(含修订)' }).click();
+  const revDownload = await revDownloadPromise;
+  const revPath = path.join(downloadDir, 'revision-with-revisions.docx');
+  await revDownload.saveAs(revPath);
+  await page.waitForTimeout(400);
+  const revArchive = readFileSync(revPath);
+  const revXml = readZipEntry(revArchive, 'word/document.xml').toString('utf8');
+  check(
+    '含修订导出保留修订标记',
+    revXml.includes('<w:ins') || revXml.includes('<w:del'),
+  );
+
   const cleanDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
-  await page.getByRole('button', { name: '导出左文档' }).click();
+  await page.getByRole('button', { name: '导出左文档', exact: true }).click();
   const cleanDownload = await cleanDownloadPromise;
   const cleanPath = path.join(downloadDir, 'revision-clean-export.docx');
   await cleanDownload.saveAs(cleanPath);
@@ -671,8 +734,8 @@ try {
   const commentsXml = readZipEntry(cleanArchive, 'word/comments.xml').toString('utf8');
   check('导出保留批注', commentsXml.includes('付款金额以财务复核为准'));
 
-  const leftPaneHead = (await page.locator('.pane').nth(0).locator('.pane-head').textContent()) ?? '';
-  check('导出后左文档修订计数清零', !leftPaneHead.includes('修订'), leftPaneHead);
+  const leftReviewBadge = (await page.locator('.pane').nth(0).locator('.pane-review').textContent()) ?? '';
+  check('导出后左文档修订计数清零', !leftReviewBadge.includes('修订'), leftReviewBadge);
 
   // --- responsive layout and language switch ---
   await page.setViewportSize({ width: 480, height: 900 });
@@ -744,6 +807,88 @@ try {
     '切回中文界面',
     backToZh.title === '合同差异性比对' && backToZh.next && backToZh.lang === 'zh-CN',
     JSON.stringify(backToZh),
+  );
+
+  // --- per-side editing mode toggle ---
+  await page.setViewportSize({ width: 1700, height: 1000 });
+  await page.waitForTimeout(400);
+  const editButtons = page.locator('.pane-mode');
+  check('两侧默认开启编辑模式', (await editButtons.count()) === 2);
+  const editInitial = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.pane-mode')).map((el) => ({
+      text: el.textContent ?? '',
+      pressed: el.getAttribute('aria-pressed'),
+    })),
+  );
+  check(
+    '编辑模式默认开启',
+    editInitial.every((entry) => entry.text.includes('开') && entry.pressed === 'true'),
+    JSON.stringify(editInitial),
+  );
+  await editButtons.nth(0).click();
+  await page.waitForTimeout(200);
+  const editAfter = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.pane-mode')).map((el) => ({
+      text: el.textContent ?? '',
+      pressed: el.getAttribute('aria-pressed'),
+    })),
+  );
+  check(
+    '关闭左侧编辑模式',
+    editAfter[0].text.includes('关') &&
+      editAfter[0].pressed === 'false' &&
+      editAfter[1].text.includes('开') &&
+      editAfter[1].pressed === 'true',
+    JSON.stringify(editAfter),
+  );
+  await editButtons.nth(0).click();
+  await page.waitForTimeout(200);
+  const editRestored = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.pane-mode')).map((el) => el.getAttribute('aria-pressed')),
+  );
+  check('重新开启左侧编辑模式', editRestored[0] === 'true', JSON.stringify(editRestored));
+
+  // --- sync scroll toggle ---
+  const syncButton = page.getByRole('button', { name: /同步滚动/ });
+  const syncInitial = await page.evaluate(() => {
+    const button = document.querySelector('.toolbar .toggle');
+    return {
+      text: button?.textContent ?? '',
+      pressed: button?.getAttribute('aria-pressed') ?? '',
+    };
+  });
+  check(
+    '同步滚动默认开启',
+    syncInitial.text.includes('开') && syncInitial.pressed === 'true',
+    JSON.stringify(syncInitial),
+  );
+  await syncButton.click();
+  await page.waitForTimeout(200);
+  const syncOff = await page.evaluate(() => {
+    const button = document.querySelector('.toolbar .toggle');
+    return {
+      text: button?.textContent ?? '',
+      pressed: button?.getAttribute('aria-pressed') ?? '',
+    };
+  });
+  check(
+    '关闭同步滚动',
+    syncOff.text.includes('关') && syncOff.pressed === 'false',
+    JSON.stringify(syncOff),
+  );
+  await syncButton.click();
+  await page.waitForTimeout(200);
+  const syncRestored = await page.evaluate(() => {
+    const button = document.querySelector('.toolbar .toggle');
+    return {
+      text: button?.textContent ?? '',
+      pressed: button?.getAttribute('aria-pressed') ?? '',
+    };
+  });
+  check(
+    '重新开启同步滚动',
+    syncRestored.text.includes('开') && syncRestored.pressed === 'true',
+    JSON.stringify(syncRestored),
   );
 
   check('无控制台错误', consoleErrors.length === 0, consoleErrors.join(' | '));

@@ -1,7 +1,7 @@
 import type { Side } from '../diff/locate';
 import type { ReviewMeta } from '../docx/review';
 import type { AppContext } from './context';
-import { h, setClass, setText } from './dom';
+import { h, setClass, setDisabled, setText } from './dom';
 import type { MountedEditor } from './editor';
 
 /**
@@ -19,6 +19,15 @@ export interface Pane {
   fileEl: HTMLElement;
   reviewEl: HTMLElement;
   badgeEl: HTMLElement;
+  modeEl: HTMLButtonElement;
+  trackEl: HTMLButtonElement;
+  revPrevEl: HTMLButtonElement;
+  revNextEl: HTMLButtonElement;
+  revCountEl: HTMLElement;
+  acceptRevEl: HTMLButtonElement;
+  rejectRevEl: HTMLButtonElement;
+  acceptAllRevEl: HTMLButtonElement;
+  rejectAllRevEl: HTMLButtonElement;
   emptyEl: HTMLElement;
   loadingEl: HTMLElement;
   loadingText: HTMLElement;
@@ -31,6 +40,11 @@ export interface Pane {
 export interface PaneHandlers {
   onPointerDown(side: Side, event: PointerEvent): void;
   onClick(side: Side, event: MouseEvent): void;
+  onToggleEdit(side: Side): void;
+  onToggleTrack(side: Side): void;
+  onStepReview(side: Side, direction: 1 | -1): void;
+  onResolveReview(side: Side, action: 'accept' | 'reject'): void;
+  onResolveAllReview(side: Side, action: 'accept' | 'reject'): void;
 }
 
 export interface PaneHost {
@@ -63,6 +77,51 @@ export function createPaneHost(ctx: AppContext): PaneHost {
       attrs: { title: t('pane.reviewTitle') },
     });
     const badgeEl = h('span', { class: 'pane-badge' });
+    const modeEl = h('button', {
+      class: 'pane-mode',
+      attrs: { type: 'button', title: t('pane.editTitle') },
+      on: { click: () => handlers.onToggleEdit(side) },
+    });
+    const trackEl = h('button', {
+      class: 'pane-track',
+      attrs: { type: 'button', title: t('pane.trackTitle') },
+      on: { click: () => handlers.onToggleTrack(side) },
+    });
+    const revPrevEl = h('button', {
+      class: 'pane-rev-nav',
+      attrs: { type: 'button', title: t('pane.revPrev') },
+      on: { click: () => handlers.onStepReview(side, -1) },
+    });
+    const revNextEl = h('button', {
+      class: 'pane-rev-nav',
+      attrs: { type: 'button', title: t('pane.revNext') },
+      on: { click: () => handlers.onStepReview(side, 1) },
+    });
+    const revCountEl = h('span', { class: 'pane-rev-count' });
+    const acceptRevEl = h('button', {
+      class: 'pane-rev-action',
+      attrs: { type: 'button', title: t('pane.acceptRev') },
+      on: { click: () => handlers.onResolveReview(side, 'accept') },
+    });
+    const rejectRevEl = h('button', {
+      class: 'pane-rev-action',
+      attrs: { type: 'button', title: t('pane.rejectRev') },
+      on: { click: () => handlers.onResolveReview(side, 'reject') },
+    });
+    const acceptAllRevEl = h('button', {
+      class: 'pane-rev-action',
+      attrs: { type: 'button', title: t('pane.acceptAllRev') },
+      on: { click: () => handlers.onResolveAllReview(side, 'accept') },
+    });
+    const rejectAllRevEl = h('button', {
+      class: 'pane-rev-action',
+      attrs: { type: 'button', title: t('pane.rejectAllRev') },
+      on: { click: () => handlers.onResolveAllReview(side, 'reject') },
+    });
+    const revBar = h('div', {
+      class: 'pane-rev-bar',
+      children: [revPrevEl, revCountEl, revNextEl, acceptRevEl, rejectRevEl, acceptAllRevEl, rejectAllRevEl],
+    });
     const emptyEl = h('div', { class: 'pane-empty' });
     const loadingText = h('span', { class: 'sr-only' });
     const loadingEl = h('div', {
@@ -96,9 +155,10 @@ export function createPaneHost(ctx: AppContext): PaneHost {
           class: 'pane-head',
           children: [
             h('div', { class: 'pane-title', children: [nameEl, fileEl, reviewEl] }),
-            badgeEl,
+            h('div', { class: 'pane-tools', children: [modeEl, trackEl, badgeEl] }),
           ],
         }),
+        revBar,
         body,
       ],
     });
@@ -111,6 +171,15 @@ export function createPaneHost(ctx: AppContext): PaneHost {
       fileEl,
       reviewEl,
       badgeEl,
+      modeEl,
+      trackEl,
+      revPrevEl,
+      revNextEl,
+      revCountEl,
+      acceptRevEl,
+      rejectRevEl,
+      acceptAllRevEl,
+      rejectAllRevEl,
       emptyEl,
       loadingEl,
       loadingText,
@@ -140,6 +209,40 @@ export function createPaneHost(ctx: AppContext): PaneHost {
 
     setText(pane.badgeEl, ready ? t('pane.ready') : t('pane.notLoaded'));
     setClass(pane.badgeEl, 'pane-badge--ready', ready);
+
+    const editing = state.editMode[side];
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    setText(pane.modeEl, t(editing ? 'pane.editOn' : 'pane.editOff'));
+    pane.modeEl.setAttribute('aria-pressed', String(editing));
+    pane.modeEl.title = t('pane.editTitle');
+    setDisabled(pane.modeEl, !editor || state.busy);
+
+    const tracking = state.trackChanges[side];
+    setText(pane.trackEl, t(tracking ? 'pane.trackOn' : 'pane.trackOff'));
+    pane.trackEl.setAttribute('aria-pressed', String(tracking));
+    pane.trackEl.title = t('pane.trackTitle');
+    setDisabled(pane.trackEl, !editor || state.busy);
+
+    const meta = state.reviewMeta[side];
+    const hasRevisions = Boolean(meta && meta.revisions > 0);
+    const revIndex = state.reviewIndex[side];
+    setText(pane.revCountEl, t('pane.revCount', { index: String(revIndex + 1), total: String(meta?.revisions ?? 0) }));
+    setDisabled(pane.revPrevEl, !hasRevisions || state.busy);
+    setDisabled(pane.revNextEl, !hasRevisions || state.busy);
+    setDisabled(pane.acceptRevEl, !hasRevisions || state.busy);
+    setDisabled(pane.rejectRevEl, !hasRevisions || state.busy);
+    setDisabled(pane.acceptAllRevEl, !hasRevisions || state.busy);
+    setDisabled(pane.rejectAllRevEl, !hasRevisions || state.busy);
+    pane.revPrevEl.title = t('pane.revPrev');
+    pane.revNextEl.title = t('pane.revNext');
+    pane.acceptRevEl.title = t('pane.acceptRev');
+    pane.rejectRevEl.title = t('pane.rejectRev');
+    pane.acceptAllRevEl.title = t('pane.acceptAllRev');
+    pane.rejectAllRevEl.title = t('pane.rejectAllRev');
+    setText(pane.acceptRevEl, t('pane.acceptRev'));
+    setText(pane.rejectRevEl, t('pane.rejectRev'));
+    setText(pane.acceptAllRevEl, t('pane.acceptAllRev'));
+    setText(pane.rejectAllRevEl, t('pane.rejectAllRev'));
 
     pane.emptyEl.hidden = Boolean(bytes);
     setText(pane.emptyEl, t(side === 'left' ? 'pane.leftHint' : 'pane.rightHint'));
@@ -200,6 +303,14 @@ export function createPaneHost(ctx: AppContext): PaneHost {
     });
     pane.editor = mounted;
     hooks.onEditor(pane.side, mounted.instance);
+    const side = pane.side;
+    if (!state.editMode[side]) {
+      mounted.instance.setEditingMode('viewing');
+    } else if (state.trackChanges[side]) {
+      mounted.instance.setEditingMode('suggesting');
+    } else {
+      mounted.instance.setEditingMode('editing');
+    }
     hooks.onPaneLayout();
   };
 

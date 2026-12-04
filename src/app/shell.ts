@@ -12,6 +12,7 @@ export type RuleName = 'whitespace' | 'fullwidth' | 'dates' | 'companyNames' | '
 export interface ShellHandlers {
   onFile(side: Side, file: File | null): void;
   onExport(side: Side): void;
+  onExportRev(side: Side): void;
   onLang(code: Lang): void;
   onStep(direction: 1 | -1): void;
   onAcceptRight(): void;
@@ -20,6 +21,7 @@ export interface ShellHandlers {
   onKeepAll(): void;
   onRecompute(): void;
   onReport(): void;
+  onToggleSync(): void;
   onRule(name: RuleName, checked: boolean): void;
   onCompany(value: string): void;
   onSwitchPane(side: Side): void;
@@ -86,6 +88,13 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
       on: { click: () => handlers.onExport(side) },
     }),
   }));
+  const exportRevButtons = (['left', 'right'] as const).map((side) => ({
+    side,
+    button: h('button', {
+      class: 'primary',
+      on: { click: () => handlers.onExportRev(side) },
+    }),
+  }));
 
   const langButtons = LANGS.map((code) => ({
     code,
@@ -110,6 +119,7 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
           h('label', { class: 'file-button', children: [openLeftText, leftInput] }),
           h('label', { class: 'file-button', children: [openRightText, rightInput] }),
           ...exportButtons.map((entry) => entry.button),
+          ...exportRevButtons.map((entry) => entry.button),
           langGroup,
         ],
       }),
@@ -140,6 +150,11 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
   const keepAllButton = h('button', { on: { click: () => handlers.onKeepAll() } });
   const recomputeButton = h('button', { on: { click: () => handlers.onRecompute() } });
   const reportButton = h('button', { on: { click: () => handlers.onReport() } });
+  const syncButton = h('button', {
+    class: 'toggle',
+    attrs: { type: 'button' },
+    on: { click: () => handlers.onToggleSync() },
+  });
 
   const ruleControls = [
     ruleControl('whitespace', handlers),
@@ -169,6 +184,7 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
           keepAllButton,
           recomputeButton,
           reportButton,
+          syncButton,
         ],
       }),
       h('div', {
@@ -227,6 +243,14 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
       setText(entry.button, t(entry.side === 'left' ? 'file.exportLeft' : 'file.exportRight'));
       setDisabled(entry.button, current.busy || !editor);
     }
+    for (const entry of exportRevButtons) {
+      const editor = entry.side === 'left' ? current.leftEditor : current.rightEditor;
+      setText(
+        entry.button,
+        t(entry.side === 'left' ? 'file.exportLeftRev' : 'file.exportRightRev'),
+      );
+      setDisabled(entry.button, current.busy || !editor);
+    }
 
     langGroup.setAttribute('aria-label', t('app.langTitle'));
     for (const entry of langButtons) {
@@ -281,6 +305,10 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
     setDisabled(recomputeButton, !current.leftEditor || !current.rightEditor);
     setText(reportButton, t('action.report'));
     setDisabled(reportButton, !hasChunks || current.busy);
+
+    setText(syncButton, t(current.syncScroll ? 'action.syncScrollOn' : 'action.syncScrollOff'));
+    syncButton.setAttribute('aria-pressed', String(current.syncScroll));
+    syncButton.setAttribute('title', t('action.syncScrollTitle'));
 
     const ruleText: Record<RuleName, string> = {
       whitespace: t('rules.whitespace'),

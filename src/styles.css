@@ -139,6 +139,20 @@
   background: #1d4ed8;
 }
 
+.app button.toggle[aria-pressed='true'],
+.app button.pane-mode[aria-pressed='true'],
+.app button.pane-track[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.app button.toggle[aria-pressed='true']:hover:not(:disabled),
+.app button.pane-mode[aria-pressed='true']:hover:not(:disabled),
+.app button.pane-track[aria-pressed='true']:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
 .app .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -387,6 +401,40 @@
 .app .pane-badge--ready {
   background: #dcfce7;
   color: #15803d;
+}
+
+.app .pane-rev-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: #fdf8f0;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.app .pane-rev-bar button {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.app .pane-rev-count {
+  min-width: 64px;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.app .pane-rev-action {
+  background: #fef3c7;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.app .pane-rev-action:hover:not(:disabled) {
+  background: #fde68a;
 }
 
 .app .pane-body {

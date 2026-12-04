@@ -6,6 +6,7 @@ import { buildDiffReport, diffReportFileName } from '../diff/report';
 import { computeSimilarity } from '../diff/similarity';
 import { isComparableBlockId } from '../docx/body';
 import { buildParaIdMap } from '../docx/paraIds';
+import type { RevisionEntry } from '../docx/review';
 import type { Lang } from '../i18n';
 import { msg } from '../i18nMessage';
 import type { AppContext } from './context';
@@ -26,11 +27,17 @@ export interface Actions {
   handleAcceptAll(): Promise<void>;
   handleKeepAll(): void;
   openFile(side: Side, file: File | null): Promise<void>;
-  handleExport(side: Side): Promise<void>;
+  handleExport(side: Side, options?: { keepRevisions?: boolean }): Promise<void>;
   handleExportReport(): void;
   onRuleChange(name: RuleName, checked: boolean): void;
   onCompanyInput(value: string): void;
   onLangChange(code: Lang): void;
+  toggleEditMode(side: Side): void;
+  toggleTrackChanges(side: Side): void;
+  toggleSyncScroll(): void;
+  stepReview(side: Side, direction: 1 | -1): void;
+  resolveReview(side: Side, action: 'accept' | 'reject'): Promise<void>;
+  resolveAllReview(side: Side, action: 'accept' | 'reject'): Promise<void>;
   switchPane(side: Side): void;
   onPanePointerDown(side: Side, event: PointerEvent): void;
   onPaneClick(side: Side, event: MouseEvent): void;
@@ -384,7 +391,10 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     }
   };
 
-  const handleExport = async (side: Side): Promise<void> => {
+  const handleExport = async (
+    side: Side,
+    options?: { keepRevisions?: boolean },
+  ): Promise<void> => {
     const editor = side === 'left' ? state.leftEditor : state.rightEditor;
     const name = side === 'left' ? state.leftName : state.rightName;
     if (!editor) {
@@ -392,30 +402,43 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
       notify();
       return;
     }
+    const keepRevisions = options?.keepRevisions ?? false;
     state.busy = true;
     notify();
     try {
       const saved = await editor.save();
       const { inspectReview, stripRevisions } = await import('../docx/review');
-      const cleaned = stripRevisions(saved);
-      const bytes = cleaned.bytes;
+      const cleaned = keepRevisions ? null : stripRevisions(saved);
+      const bytes = new Uint8Array(cleaned ? cleaned.bytes : saved);
       download(
-        new Blob([bytes.slice().buffer], { type: DOCX_MIME }),
+        new Blob([bytes], { type: DOCX_MIME }),
         name
-          ? `${name.replace(/\.docx$/i, '')}-${t('export.suffix')}.docx`
+          ? `${name.replace(/\.docx$/i, '')}-${t(keepRevisions ? 'export.suffixRev' : 'export.suffix')}.docx`
           : `${t('export.defaultName')}.docx`,
       );
       const meta = inspectReview(bytes);
       state.reviewMeta[side] = meta;
       const notes: string[] = [];
-      notes.push(
-        cleaned.removed > 0
-          ? t('note.revisionsAccepted', { count: cleaned.removed })
-          : t('note.noRevisions'),
-      );
-      if (cleaned.structural > 0) notes.push(t('note.structural', { count: cleaned.structural }));
-      if (cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
-      if (meta.revisions > 0) notes.push(t('note.remaining', { count: meta.revisions }));
+      if (keepRevisions) {
+        notes.push(
+          meta.revisions > 0
+            ? t('note.revisionsKept', { count: meta.revisions })
+            : t('note.noRevisions'),
+        );
+      } else {
+        notes.push(
+          cleaned && cleaned.removed > 0
+            ? t('note.revisionsAccepted', { count: cleaned.removed })
+            : t('note.noRevisions'),
+        );
+        if (cleaned && cleaned.structural > 0) {
+          notes.push(t('note.structural', { count: cleaned.structural }));
+        }
+        if (cleaned && cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
+      }
+      if (meta.revisions > 0 && !keepRevisions) {
+        notes.push(t('note.remaining', { count: meta.revisions }));
+      }
       if (meta.comments > 0) notes.push(t('note.comments', { count: meta.comments }));
       state.statusMessage = {
         text: t('msg.exported', {
@@ -457,6 +480,125 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     notify();
   };
 
+  /** Read the current revision list of a side from its saved bytes. */
+  const revisionListOf = async (side: Side): Promise<RevisionEntry[]> => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    if (!editor) return [];
+    const { listRevisions } = await import('../docx/review');
+    return listRevisions(await editor.save());
+  };
+
+  const stepReview = async (side: Side, direction: 1 | -1): Promise<void> => {
+    const revisions = await revisionListOf(side);
+    if (revisions.length === 0) return;
+    const count = revisions.length;
+    const current = state.reviewIndex[side];
+    const next = (current + direction + count) % count;
+    state.reviewIndex[side] = next;
+    const entry = revisions[next];
+    state.statusMessage = {
+      text: t('msg.reviewStep', {
+        index: String(next + 1),
+        total: String(count),
+        kind: t(entry.kind === 'ins' || entry.kind === 'moveTo' ? 'pane.revInsert' : 'pane.revDelete'),
+        text: entry.text || t('pane.revEmpty'),
+      }),
+    };
+    notify();
+  };
+
+  /** Reload a side's document after resolving revisions, keeping the file name. */
+  const reloadSide = async (side: Side, bytes: ArrayBuffer): Promise<void> => {
+    const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
+      import('../docx/review'),
+      import('../docx/format'),
+    ]);
+    const meta = inspectReview(bytes);
+    const hasRevisions = meta.revisions > 0;
+    const formats = hasRevisions ? null : readParagraphFormats(bytes);
+    if (side === 'left') {
+      state.leftBytes = bytes;
+      runtime.formatMaps.left = formats;
+      state.reviewMeta.left = meta;
+    } else {
+      state.rightBytes = bytes;
+      runtime.formatMaps.right = formats;
+      state.reviewMeta.right = meta;
+    }
+    state.reviewIndex[side] = 0;
+    state.diff = null;
+    state.activeId = null;
+    state.cardOpen = false;
+    state.keptLeft = new Set();
+    notify();
+    await hooks.loadDocument(side, bytes);
+  };
+
+  const resolveReview = async (side: Side, action: 'accept' | 'reject'): Promise<void> => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    if (!editor) return;
+    const revisions = await revisionListOf(side);
+    const entry = revisions[state.reviewIndex[side]];
+    if (!entry) {
+      state.statusMessage = msg('msg.noRevisions');
+      notify();
+      return;
+    }
+    state.busy = true;
+    notify();
+    try {
+      const saved = await editor.save();
+      const { resolveRevisionById } = await import('../docx/review');
+      const outcome = resolveRevisionById(saved, entry.id, action);
+      if (outcome.removed === 0) {
+        state.statusMessage = msg('msg.reviewResolveFailed');
+        notify();
+        return;
+      }
+      await reloadSide(side, outcome.bytes.slice().buffer as ArrayBuffer);
+      state.statusMessage = msg(
+        action === 'accept' ? 'msg.reviewAccepted' : 'msg.reviewRejected',
+        { count: String(outcome.removed) },
+      );
+    } catch (error) {
+      state.statusMessage = msg('msg.reviewResolveFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      state.busy = false;
+      notify();
+    }
+  };
+
+  const resolveAllReview = async (side: Side, action: 'accept' | 'reject'): Promise<void> => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    if (!editor) return;
+    state.busy = true;
+    notify();
+    try {
+      const saved = await editor.save();
+      const { rejectRevisions, stripRevisions } = await import('../docx/review');
+      const outcome = action === 'accept' ? stripRevisions(saved) : rejectRevisions(saved);
+      if (outcome.removed === 0) {
+        state.statusMessage = msg('msg.noRevisions');
+        notify();
+        return;
+      }
+      await reloadSide(side, outcome.bytes.slice().buffer as ArrayBuffer);
+      state.statusMessage = msg(
+        action === 'accept' ? 'msg.reviewAllAccepted' : 'msg.reviewAllRejected',
+        { count: String(outcome.removed) },
+      );
+    } catch (error) {
+      state.statusMessage = msg('msg.reviewResolveFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      state.busy = false;
+      notify();
+    }
+  };
+
   const onRuleChange = (name: RuleName, checked: boolean): void => {
     if (name === 'headersFooters') {
       state.includeHeadersFooters = checked;
@@ -477,6 +619,36 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
 
   const onLangChange = (code: Lang): void => {
     ctx.i18n.setLang(code);
+  };
+
+  const applyEditingMode = (side: Side): void => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    if (!editor) return;
+    if (!state.editMode[side]) {
+      editor.setEditingMode('viewing');
+    } else if (state.trackChanges[side]) {
+      editor.setEditingMode('suggesting');
+    } else {
+      editor.setEditingMode('editing');
+    }
+  };
+
+  const toggleEditMode = (side: Side): void => {
+    state.editMode[side] = !state.editMode[side];
+    applyEditingMode(side);
+    notify();
+  };
+
+  const toggleTrackChanges = (side: Side): void => {
+    state.trackChanges[side] = !state.trackChanges[side];
+    applyEditingMode(side);
+    notify();
+  };
+
+  const toggleSyncScroll = (): void => {
+    state.syncScroll = !state.syncScroll;
+    sync.rebind();
+    notify();
   };
 
   const switchPane = (side: Side): void => {
@@ -551,6 +723,12 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     onRuleChange,
     onCompanyInput,
     onLangChange,
+    toggleEditMode,
+    toggleTrackChanges,
+    toggleSyncScroll,
+    stepReview,
+    resolveReview,
+    resolveAllReview,
     switchPane,
     onPanePointerDown,
     onPaneClick,

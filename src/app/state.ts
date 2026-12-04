@@ -21,6 +21,12 @@ export interface AppState {
   rightEditor: DocxEditorInstance | null;
   leftReady: boolean;
   rightReady: boolean;
+  /** Per-side editing switch; a side in view mode rejects every write. */
+  editMode: { left: boolean; right: boolean };
+  /** Per-side track-changes switch; when on, edits are recorded as revisions. */
+  trackChanges: { left: boolean; right: boolean };
+  /** Whether the panes follow each other's scrolling. */
+  syncScroll: boolean;
   editorModuleReady: boolean;
   rules: IgnoreRules;
   companyText: string;
@@ -35,6 +41,8 @@ export interface AppState {
   includeHeadersFooters: boolean;
   activePane: Side;
   reviewMeta: { left: ReviewMeta | null; right: ReviewMeta | null };
+  /** Index of the currently selected revision for per-side navigation. */
+  reviewIndex: { left: number; right: number };
   cardOpen: boolean;
 }
 
@@ -69,6 +77,9 @@ export function createStore(lang: Lang): AppStore {
     rightEditor: null,
     leftReady: false,
     rightReady: false,
+    editMode: { left: true, right: true },
+    trackChanges: { left: true, right: true },
+    syncScroll: true,
     editorModuleReady: false,
     rules: { ...DEFAULT_RULES },
     companyText: '',
@@ -83,6 +94,7 @@ export function createStore(lang: Lang): AppStore {
     includeHeadersFooters: false,
     activePane: 'left',
     reviewMeta: { left: null, right: null },
+    reviewIndex: { left: 0, right: 0 },
     cardOpen: false,
   };
 
