@@ -73,7 +73,7 @@ npm run dev
 | `npm run e2e:huge` | 200 页级压测 E2E（约 5160 段落 + 表格） |
 | `npm run e2e:api` | 比对接口端到端（自动启动并关闭临时服务） |
 
-CI 配置在 `.github/workflows/ci.yml`：`npm ci` → 类型检查 → 单元测试 → 构建与体积预算 → 系统 Chrome E2E。
+CI 配置在 `.github/workflows/ci.yml`：`npm ci` → 类型检查 → 单元测试 → 构建与体积预算 → 系统 Chrome E2E → 接口 E2E。
 
 E2E 使用系统 Chrome。可通过环境变量指定：
 
