@@ -173,26 +173,38 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
   const toolbar = h('div', {
     class: 'toolbar',
     children: [
-      h('div', { class: 'stats', children: Object.values(chips) }),
-      h('div', { class: 'nav-group', children: [prevButton, navCount, nextButton] }),
       h('div', {
-        class: 'action-group',
+        class: 'toolbar-row toolbar-row--main',
         children: [
-          acceptButton,
-          acceptAllButton,
-          keepButton,
-          keepAllButton,
-          recomputeButton,
-          reportButton,
-          syncButton,
+          h('div', { class: 'stats', children: Object.values(chips) }),
+          h('div', { class: 'toolbar-sep', attrs: { 'aria-hidden': 'true' } }),
+          h('div', { class: 'nav-group', children: [prevButton, navCount, nextButton] }),
+          h('div', { class: 'toolbar-sep', attrs: { 'aria-hidden': 'true' } }),
+          h('div', {
+            class: 'action-group',
+            children: [
+              acceptButton,
+              acceptAllButton,
+              keepButton,
+              keepAllButton,
+              recomputeButton,
+              reportButton,
+              syncButton,
+            ],
+          }),
         ],
       }),
       h('div', {
-        class: 'rules',
+        class: 'toolbar-row toolbar-row--rules',
         children: [
-          ...ruleControls.map((control) => control.label),
-          companyInput,
-          storyControl.label,
+          h('div', {
+            class: 'rules',
+            children: [
+              ...ruleControls.map((control) => control.label),
+              companyInput,
+              storyControl.label,
+            ],
+          }),
         ],
       }),
     ],

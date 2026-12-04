@@ -122,7 +122,25 @@ export function createPaneHost(ctx: AppContext): PaneHost {
       class: 'pane-rev-bar',
       children: [revPrevEl, revCountEl, revNextEl, acceptRevEl, rejectRevEl, acceptAllRevEl, rejectAllRevEl],
     });
-    const emptyEl = h('div', { class: 'pane-empty' });
+    const emptyEl = h('div', {
+      class: 'pane-empty',
+      children: [
+        h('div', {
+          class: 'pane-empty__inner',
+          children: [
+            h('div', {
+              class: 'pane-empty__icon',
+              attrs: { 'aria-hidden': 'true' },
+              children: [
+                h('span', { class: 'pane-empty__doc' }),
+                h('span', { class: 'pane-empty__doc pane-empty__doc--back' }),
+              ],
+            }),
+            h('p', { class: 'pane-empty__text' }),
+          ],
+        }),
+      ],
+    });
     const loadingText = h('span', { class: 'sr-only' });
     const loadingEl = h('div', {
       class: 'pane-loading',
@@ -245,7 +263,8 @@ export function createPaneHost(ctx: AppContext): PaneHost {
     setText(pane.rejectAllRevEl, t('pane.rejectAllRev'));
 
     pane.emptyEl.hidden = Boolean(bytes);
-    setText(pane.emptyEl, t(side === 'left' ? 'pane.leftHint' : 'pane.rightHint'));
+    const emptyText = pane.emptyEl.querySelector<HTMLElement>('.pane-empty__text');
+    if (emptyText) setText(emptyText, t(side === 'left' ? 'pane.leftHint' : 'pane.rightHint'));
 
     pane.loadingEl.hidden = !bytes || ready;
     setText(pane.loadingText, t('pane.loading'));
