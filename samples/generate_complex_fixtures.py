@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 IMAGE_PATH = HERE / "fixture-device.png"
 
 HEADER_TEXT = "华信科技有限公司 · 设备采购合同（机密）"
+HEADER_TEXT_NEW = "华信科技有限公司 · 设备采购合同（机密 · 第二版）"
 FOOTER_TEXT = "合同编号：HX-2026-001 · 法务部存档"
 
 
@@ -26,9 +27,9 @@ def make_image() -> None:
     image.save(IMAGE_PATH)
 
 
-def add_header_footer(doc: Document) -> None:
+def add_header_footer(doc: Document, new: bool) -> None:
     section = doc.sections[0]
-    section.header.paragraphs[0].text = HEADER_TEXT
+    section.header.paragraphs[0].text = HEADER_TEXT_NEW if new else HEADER_TEXT
     section.footer.paragraphs[0].text = FOOTER_TEXT
 
 
@@ -43,7 +44,7 @@ def add_table(doc: Document, rows: list[list[str]]) -> None:
 def build(path: Path, variant: str) -> None:
     new = variant == "new"
     doc = Document()
-    add_header_footer(doc)
+    add_header_footer(doc, new)
 
     doc.add_heading("设备采购合同", level=0)
     doc.add_paragraph("合同编号：HX-2026-001")

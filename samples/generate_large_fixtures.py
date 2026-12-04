@@ -1,8 +1,8 @@
 """Generate large contract fixtures for stress testing.
 
-Produces large-old.docx and large-new.docx with roughly 850 body paragraphs and a
-12-row table. The pair mixes in-place edits, inserted clauses and deleted paragraphs
-so alignment has to work across the whole document.
+Produces two pairs with in-place edits, inserted clauses and deleted paragraphs:
+- large-old/new.docx: roughly 850 body paragraphs (~20 pages) and a 12-row table.
+- huge-old/new.docx: roughly 5,000 body paragraphs (~200 pages) and a 12-row table.
 
 Requires Python 3 and python-docx.
 """
@@ -16,6 +16,9 @@ HERE = Path(__file__).resolve().parent
 CLAUSES = 40
 PARAGRAPHS_PER_CLAUSE = 20
 TABLE_ROWS = 12
+
+HUGE_CLAUSES = 125
+HUGE_PARAGRAPHS_PER_CLAUSE = 40
 
 
 def amount(clause: int, index: int) -> int:
@@ -35,14 +38,19 @@ def paragraph_text(clause: int, index: int) -> str:
 
 
 def should_add(clause: int) -> bool:
-    return clause in {9, 19, 29, 39}
+    return clause % 10 == 9
 
 
 def should_delete(clause: int, index: int) -> bool:
     return index == 7 and clause % 8 == 4
 
 
-def build_document(revised: bool) -> Document:
+def build_document(
+    revised: bool,
+    clauses: int = CLAUSES,
+    paragraphs_per_clause: int = PARAGRAPHS_PER_CLAUSE,
+    table_rows: int = TABLE_ROWS,
+) -> Document:
     doc = Document()
     normal = doc.styles["Normal"]
     normal.font.name = "宋体"
@@ -55,9 +63,9 @@ def build_document(revised: bool) -> Document:
     run.font.size = Pt(16)
     doc.add_paragraph("本合同用于验证大文档下的加载、切分、对齐与导航性能。")
 
-    for clause in range(1, CLAUSES + 1):
+    for clause in range(1, clauses + 1):
         doc.add_paragraph(f"第{clause}条 约定事项")
-        for index in range(1, PARAGRAPHS_PER_CLAUSE + 1):
+        for index in range(1, paragraphs_per_clause + 1):
             if revised and should_delete(clause, index):
                 continue
             text = paragraph_text(clause, index)
@@ -74,9 +82,9 @@ def build_document(revised: bool) -> Document:
                 f"金额为人民币{clause * 2000:,}元。"
             )
 
-    table = doc.add_table(rows=TABLE_ROWS, cols=3)
+    table = doc.add_table(rows=table_rows, cols=3)
     table.style = "Table Grid"
-    for row in range(TABLE_ROWS):
+    for row in range(table_rows):
         values = [f"阶段{row + 1}", str(10 * (row + 1)), f"第{row + 1}期"]
         if revised and row == 4:
             values[1] = str(int(values[1]) + 4)
@@ -92,12 +100,21 @@ def qn_east_asia() -> str:
     return qn("w:eastAsia")
 
 
-def main() -> None:
-    old_path = HERE / "large-old.docx"
-    new_path = HERE / "large-new.docx"
-    build_document(False).save(old_path)
-    build_document(True).save(new_path)
+def write_pair(prefix: str, **kwargs) -> None:
+    old_path = HERE / f"{prefix}-old.docx"
+    new_path = HERE / f"{prefix}-new.docx"
+    build_document(False, **kwargs).save(old_path)
+    build_document(True, **kwargs).save(new_path)
     print(f"wrote {old_path.name} and {new_path.name}")
+
+
+def main() -> None:
+    write_pair("large")
+    write_pair(
+        "huge",
+        clauses=HUGE_CLAUSES,
+        paragraphs_per_clause=HUGE_PARAGRAPHS_PER_CLAUSE,
+    )
 
 
 if __name__ == "__main__":

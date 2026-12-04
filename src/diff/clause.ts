@@ -8,12 +8,31 @@ export interface Section {
 
 const CN_NUM = '零〇一二三四五六七八九十百千万';
 
+/**
+ * "第4条第7款：…" and "第4条（一）…" start with an article token but are
+ * numbered body paragraphs inside that article. Splitting them into sections
+ * would give every paragraph its own occurrence-suffixed key, which shifts as
+ * soon as one paragraph is inserted or deleted, so key pairing would then
+ * mismatch all following paragraphs.
+ */
+const SUB_ITEM_PREFIX = new RegExp(
+  `^(?:第\\s*[${CN_NUM}\\d]+\\s*[条款项]|[（(]\\s*[${CN_NUM}\\d]+\\s*[)）]|[${CN_NUM}\\d]+\\s*[、.．]|[①-⑳])`,
+);
+
+function isArticleBody(rest: string): boolean {
+  const body = rest.trimStart();
+  if (SUB_ITEM_PREFIX.test(body)) return true;
+  return /[。；;！？!?，,]/.test(body) || body.length > 24;
+}
+
 export function clauseHeadingKey(text: string): string | null {
   const t = text.trim();
   if (!t) return null;
 
   let m = t.match(new RegExp(`^第\\s*([${CN_NUM}\\d]+)\\s*([条章节款项])`));
-  if (m) return `${m[2]}:${m[1]}`;
+  if (m) {
+    return isArticleBody(t.slice(m[0].length)) ? null : `${m[2]}:${m[1]}`;
+  }
 
   m = t.match(/^(\d+(?:\.\d+)*)\s*[、.．]/);
   if (m) return `num:${m[1]}`;

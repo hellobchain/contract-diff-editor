@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ParaInfo } from './types';
 import { DEFAULT_RULES } from './normalize';
 import type { IgnoreRules } from './normalize';
-import { computeDiff, toParaInfos } from './engine';
+import { computeDiff, computeScopedDiff, toParaInfos } from './engine';
 import type { ParagraphFormat, RunFormat } from '../docx/formatCompare';
 
 const para = (blockId: string, text: string, index: number): ParaInfo => ({
@@ -135,6 +135,25 @@ describe('computeDiff', () => {
     expect(addedGroup?.chunks).toHaveLength(2);
   });
 
+  it('reports only the removed paragraph when an article paragraph is deleted', () => {
+    const res = computeDiff(
+      [
+        para('h4', '第4条 付款', 0),
+        para('l1', '第4条第1款：金额人民币100元。', 1),
+        para('l2', '第4条第2款：期限为30日。', 2),
+        para('l3', '第4条第3款：验收标准以附件为准。', 3),
+      ],
+      [
+        para('h4', '第4条 付款', 0),
+        para('r1', '第4条第1款：金额人民币100元。', 1),
+        para('r3', '第4条第3款：验收标准以附件为准。', 2),
+      ],
+      DEFAULT_RULES,
+    );
+    expect(res.chunks.map((chunk) => chunk.kind)).toEqual(['deleted']);
+    expect(res.chunks[0].left?.blockId).toBe('l2');
+  });
+
   it('cancels identical paragraphs that only moved between sections', () => {
     const moved = computeDiff(
       [
@@ -198,6 +217,48 @@ describe('computeDiff', () => {
     expect(res.chunks[0].edits.length).toBeGreaterThan(0);
     expect(res.chunks[0].formatChanged).toBe(true);
     expect(res.chunks[0].formatSummary).toContain('加粗');
+  });
+});
+
+describe('computeScopedDiff', () => {
+  const bodyId = (index: number) => `/word/document.xml#0.0.${index}`;
+  const headerId = '/word/header1.xml#0.0';
+  const footerId = '/word/footer1.xml#0.0';
+
+  it('skips header and footer paragraphs by default', () => {
+    const result = computeScopedDiff(
+      [para(bodyId(0), '正文。', 0), para(headerId, '旧页眉', 1)],
+      [para(bodyId(0), '正文。', 0), para(headerId, '新页眉', 1)],
+      DEFAULT_RULES,
+    );
+    expect(result.chunks).toHaveLength(0);
+  });
+
+  it('diffs header and footer parts when enabled', () => {
+    const result = computeScopedDiff(
+      [para(bodyId(0), '正文。', 0), para(headerId, '旧页眉', 1), para(footerId, '页脚', 2)],
+      [para(bodyId(0), '正文。', 0), para(headerId, '新页眉', 1), para(footerId, '页脚', 2)],
+      DEFAULT_RULES,
+      undefined,
+      true,
+    );
+    expect(result.chunks).toHaveLength(1);
+    expect(result.chunks[0].left?.blockId).toBe(headerId);
+    expect(result.chunks[0].right?.blockId).toBe(headerId);
+    expect(result.stats.modified).toBe(1);
+    expect(result.stats.total).toBe(1);
+  });
+
+  it('does not cancel identical text across story boundaries', () => {
+    const result = computeScopedDiff(
+      [para(bodyId(0), '正文。', 0), para(headerId, '共享声明', 1)],
+      [para(bodyId(0), '正文。', 0), para(bodyId(1), '共享声明', 1)],
+      DEFAULT_RULES,
+      undefined,
+      true,
+    );
+    expect(result.chunks.map((chunk) => chunk.kind).sort()).toEqual(['added', 'deleted']);
+    expect(result.leftToRight.has(headerId)).toBe(false);
   });
 });
 

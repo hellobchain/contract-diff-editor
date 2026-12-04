@@ -32,6 +32,13 @@ describe('clauseHeadingKey', () => {
     expect(clauseHeadingKey('甲方应当在三十日内付款。')).toBeNull();
     expect(clauseHeadingKey('')).toBeNull();
   });
+
+  it('treats article-and-paragraph numbering as body text', () => {
+    expect(clauseHeadingKey('第4条第7款：双方确认本条款。')).toBeNull();
+    expect(clauseHeadingKey('第4条（一）付款方式。')).toBeNull();
+    expect(clauseHeadingKey('第4条 1、付款方式。')).toBeNull();
+    expect(clauseHeadingKey('第4条约定的付款义务应当由甲方履行。')).toBeNull();
+  });
 });
 
 describe('looksLikeHeading', () => {
@@ -72,6 +79,17 @@ describe('buildSections', () => {
     ]);
     expect(sections.map((section) => section.key)).toEqual(['条:一', '条:一~1']);
     expect(sectionBaseKey(sections[1].key)).toBe('条:一');
+  });
+
+  it('keeps article-numbered paragraphs inside their section', () => {
+    const sections = buildSections([
+      para('h4', '第4条 付款', 0),
+      para('b1', '第4条第1款：金额人民币100元。', 1),
+      para('b2', '第4条第2款：期限为30日。', 2),
+      para('h5', '第5条 交付', 3),
+    ]);
+    expect(sections.map((section) => section.key)).toEqual(['条:4', '条:5']);
+    expect(sections[0].paragraphs.map((p) => p.blockId)).toEqual(['h4', 'b1', 'b2']);
   });
 
   it('uses content-hash fallback for heading-like paragraphs', () => {

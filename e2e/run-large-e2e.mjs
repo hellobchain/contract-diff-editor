@@ -2,8 +2,18 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { APP_URL, ROOT, ensureDevServer, findChrome } from './shared.mjs';
 
-const LARGE_OLD = path.join(ROOT, 'samples', 'large-old.docx');
-const LARGE_NEW = path.join(ROOT, 'samples', 'large-new.docx');
+const HUGE = process.argv.includes('huge');
+const SAMPLE = HUGE ? 'huge' : 'large';
+const OLD_DOCX = path.join(ROOT, 'samples', `${SAMPLE}-old.docx`);
+const NEW_DOCX = path.join(ROOT, 'samples', `${SAMPLE}-new.docx`);
+const MIN_PARAGRAPHS = HUGE ? 5000 : 800;
+// Exact counts guard alignment quality: a clause body paragraph that is treated as a
+// heading, or a table cell that loses its structural pairing, inflates these numbers.
+const EXPECTED_STATS = HUGE
+  ? { modified: 501, added: 12, deleted: 16 }
+  : { modified: 81, added: 4, deleted: 5 };
+const READY_TIMEOUT_MS = HUGE ? 300_000 : 180_000;
+const LOAD_BUDGET_MS = HUGE ? 240_000 : 120_000;
 
 const checks = [];
 function check(name, ok, detail = '') {
@@ -25,10 +35,10 @@ try {
 
   await page.goto(APP_URL);
   const inputs = page.locator('input[type=file]');
-  await inputs.nth(0).setInputFiles(LARGE_OLD);
-  await inputs.nth(1).setInputFiles(LARGE_NEW);
+  await inputs.nth(0).setInputFiles(OLD_DOCX);
+  await inputs.nth(1).setInputFiles(NEW_DOCX);
   await page.waitForFunction(
-    () => {
+    (min) => {
       const diff = window.__cd?.diff;
       if (!diff || diff.chunks.length === 0) return false;
       if (document.querySelectorAll('.pane-badge--ready').length !== 2) return false;
@@ -36,10 +46,10 @@ try {
         editor
           .getParagraphs()
           .filter((para) => para.blockId.startsWith('/word/document.xml#')).length;
-      return bodyCount(window.__cd.left) >= 800 && bodyCount(window.__cd.right) >= 800;
+      return bodyCount(window.__cd.left) >= min && bodyCount(window.__cd.right) >= min;
     },
-    null,
-    { timeout: 180_000 },
+    MIN_PARAGRAPHS,
+    { timeout: READY_TIMEOUT_MS },
   );
   await page.waitForTimeout(1000);
   const loadMs = Date.now() - started;
@@ -56,15 +66,25 @@ try {
     };
   });
 
-  check('大文档双屏加载与比对完成', true, `${loadMs} ms`);
-  check('左文档段落数不少于 800', state.paragraphs.left >= 800, String(state.paragraphs.left));
-  check('右文档段落数不少于 800', state.paragraphs.right >= 800, String(state.paragraphs.right));
+  check(`${SAMPLE} 双屏加载与比对完成`, true, `${loadMs} ms`);
   check(
-    '差异统计覆盖大文档',
-    state.stats.modified >= 60 && state.stats.added >= 4 && state.stats.deleted >= 5,
+    `左文档段落数不少于 ${MIN_PARAGRAPHS}`,
+    state.paragraphs.left >= MIN_PARAGRAPHS,
+    String(state.paragraphs.left),
+  );
+  check(
+    `右文档段落数不少于 ${MIN_PARAGRAPHS}`,
+    state.paragraphs.right >= MIN_PARAGRAPHS,
+    String(state.paragraphs.right),
+  );
+  check(
+    '差异统计与大文档改动一致',
+    state.stats.modified === EXPECTED_STATS.modified &&
+      state.stats.added === EXPECTED_STATS.added &&
+      state.stats.deleted === EXPECTED_STATS.deleted,
     JSON.stringify(state.stats),
   );
-  check('加载与比对耗时在预算内', loadMs < 120_000, `${loadMs} ms`);
+  check('加载与比对耗时在预算内', loadMs < LOAD_BUDGET_MS, `${loadMs} ms`);
 
   await page.getByRole('button', { name: '下一处' }).click();
   await page.waitForTimeout(900);

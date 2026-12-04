@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  nextTick,
   onMounted,
   onUnmounted,
   reactive,
@@ -12,15 +13,17 @@ import {
 } from 'vue';
 import type { DocxEditorInstance } from '@docx-editor.dev/core';
 import type { ChunkKind, DiffChunk, DiffResult } from './diff/types';
-import { computeDiff, toParaInfos } from './diff/engine';
+import { computeScopedDiff, toParaInfos } from './diff/engine';
 import { DEFAULT_RULES, type IgnoreRules } from './diff/normalize';
 import { acceptAllChunks, acceptChunkRight, findInsertAnchor } from './diff/accept';
+import { buildDiffReport, diffReportFileName } from './diff/report';
 import { bindScrollSync, findScrollContainer, type ScrollSyncHandle } from './diff/scrollSync';
-import { isBodyBlockId } from './docx/body';
+import { isComparableBlockId, storyKindOf } from './docx/body';
 import type { FormatMap } from './docx/formatCompare';
 import { buildParaIdMap, type ParaIdMap } from './docx/paraIds';
 import type { ReviewMeta } from './docx/review';
 import { LANGS, setLang, t, type I18nKey } from './i18n';
+import { msg, renderMessage, type StatusMessage } from './i18nMessage';
 import { useLang } from './i18nVue';
 
 const PaneEditor = shallowRef<Component | null>(null);
@@ -69,10 +72,15 @@ const companyText = ref('');
 const diff = shallowRef<DiffResult | null>(null);
 const activeId = ref<string | null>(null);
 const keptLeft = shallowRef<Set<string>>(new Set());
-const message = ref(t('msg.initial'));
+const statusMessage = shallowRef<StatusMessage>(msg('msg.initial'));
+const message = computed(() => {
+  lang.value;
+  return renderMessage(statusMessage.value);
+});
 const busy = ref(false);
 const paragraphCounts = reactive({ left: 0, right: 0 });
 const syncEnabled = ref(false);
+const includeHeadersFooters = ref(false);
 const activePane = ref<'left' | 'right'>('left');
 const reviewMeta = reactive<{ left: ReviewMeta | null; right: ReviewMeta | null }>({
   left: null,
@@ -81,6 +89,7 @@ const reviewMeta = reactive<{ left: ReviewMeta | null; right: ReviewMeta | null 
 
 const leftPaneEl = ref<HTMLElement | null>(null);
 const rightPaneEl = ref<HTMLElement | null>(null);
+const paneScroll: Record<'left' | 'right', number> = { left: 0, right: 0 };
 let syncHandle: ScrollSyncHandle | null = null;
 let debounceTimer: number | null = null;
 const paraIdMaps: { left: ParaIdMap; right: ParaIdMap } = { left: new Map(), right: new Map() };
@@ -102,11 +111,18 @@ const activeIndex = computed(() => {
 
 const stats = computed(() => diff.value?.stats);
 
+function chunkStoryOf(chunk: DiffChunk): ReturnType<typeof storyKindOf> {
+  return storyKindOf(chunk.left?.blockId ?? chunk.right?.blockId ?? '');
+}
+
 const activeLabel = computed(() => {
   const chunk = activeChunk.value;
   if (!chunk) return null;
+  const story = chunkStoryOf(chunk);
   return (
     t(KIND_KEY[chunk.kind]) +
+    (story === 'header' ? ` · ${t('scope.header')}` : '') +
+    (story === 'footer' ? ` · ${t('scope.footer')}` : '') +
     (chunk.sensitiveOnly ? ` · ${t('detail.sensitive')}` : '') +
     (chunk.formatChanged ? ` · ${t('detail.formatTag')}` : '')
   );
@@ -121,23 +137,25 @@ function recompute(announceEmpty = true): void {
     paraIdMaps.right = new Map();
     return;
   }
+  const includeStory = includeHeadersFooters.value;
   const leftParas = toParaInfos(
-    left.getParagraphs().filter((para) => isBodyBlockId(para.blockId)),
+    left.getParagraphs().filter((para) => isComparableBlockId(para.blockId, includeStory)),
   );
   const rightParas = toParaInfos(
-    right.getParagraphs().filter((para) => isBodyBlockId(para.blockId)),
+    right.getParagraphs().filter((para) => isComparableBlockId(para.blockId, includeStory)),
   );
   paragraphCounts.left = leftParas.length;
   paragraphCounts.right = rightParas.length;
   paraIdMaps.left = buildParaIdMap(left, leftParas);
   paraIdMaps.right = buildParaIdMap(right, rightParas);
-  const result = computeDiff(
+  const result = computeScopedDiff(
     leftParas,
     rightParas,
     rules,
     formatMaps.left && formatMaps.right
       ? { left: formatMaps.left, right: formatMaps.right }
       : undefined,
+    includeStory,
   );
   diff.value = result;
   const alive = new Set(result.chunks.map((chunk) => chunk.id));
@@ -151,7 +169,7 @@ function recompute(announceEmpty = true): void {
     activeId.value = nextChunk?.id ?? result.chunks[0]?.id ?? null;
   }
   if (announceEmpty && result.chunks.length === 0 && leftParas.length > 0 && rightParas.length > 0) {
-    message.value = t('msg.noDiff');
+    statusMessage.value = msg('msg.noDiff');
   }
 }
 
@@ -165,15 +183,10 @@ watch(
 );
 
 watch(
-  () => lang.value,
-  () => {
-    message.value = t('msg.langSwitched');
-  },
+  [leftEditor, rightEditor, lang, () => ({ ...rules }), includeHeadersFooters],
+  () => recompute(),
+  { immediate: true },
 );
-
-watch([leftEditor, rightEditor, lang, () => ({ ...rules })], () => recompute(), {
-  immediate: true,
-});
 
 watch([diff, activeId, leftEditor, rightEditor], (_values, _oldValues, onCleanup) => {
   const left = leftEditor.value;
@@ -194,7 +207,7 @@ watch([diff, activeId, leftEditor, rightEditor], (_values, _oldValues, onCleanup
           applyDiffHighlights(left, right, diff.value, activeId.value);
         }
       } catch (error) {
-        message.value = error instanceof Error ? error.message : String(error);
+        statusMessage.value = { text: error instanceof Error ? error.message : String(error) };
       }
     })
     .catch(() => {
@@ -256,6 +269,8 @@ function goTo(index: number): void {
   const leftParaId = leftBlockId ? paraIdMaps.left.get(leftBlockId) ?? null : null;
   if (leftParaId && leftEditor.value) {
     leftEditor.value.scrollToAnchor({ paraId: leftParaId }, { block: 'start', behavior: 'smooth' });
+  } else if (leftBlockId && leftEditor.value) {
+    leftEditor.value.scrollToBlock(leftBlockId, { block: 'start', behavior: 'smooth' });
   }
   const rightBlockId = chunk.right?.blockId ?? nearestRightBlockId(result.chunks, target);
   const rightParaId = rightBlockId ? paraIdMaps.right.get(rightBlockId) ?? null : null;
@@ -264,6 +279,8 @@ function goTo(index: number): void {
       { paraId: rightParaId },
       { block: 'start', behavior: 'smooth' },
     );
+  } else if (rightBlockId && rightEditor.value) {
+    rightEditor.value.scrollToBlock(rightBlockId, { block: 'start', behavior: 'smooth' });
   }
   window.setTimeout(() => syncHandle?.enable(), 500);
 }
@@ -284,17 +301,44 @@ function step(direction: 1 | -1): void {
   }
 }
 
+/**
+ * Structural accepts invalidate the left format index (blockId paths shift). Saving and
+ * re-parsing rebuilds it; revisions are stripped first because their wrappers move the
+ * OOXML structure paths that format blockIds are derived from.
+ */
+async function rebuildLeftFormats(left: DocxEditorInstance): Promise<void> {
+  try {
+    const saved = await left.save();
+    if (leftEditor.value !== left) return;
+    const { stripRevisions } = await import('./docx/review');
+    const cleaned = stripRevisions(saved);
+    if (leftEditor.value !== left) return;
+    const { readParagraphFormats } = await import('./docx/format');
+    formatMaps.left = readParagraphFormats(cleaned.bytes);
+  } catch {
+    if (leftEditor.value === left) formatMaps.left = null;
+  }
+}
+
 async function handleAcceptRight(): Promise<void> {
   const left = leftEditor.value;
   const result = diff.value;
   const chunk = activeChunk.value;
   if (!left || !result || !chunk || activeIndex.value < 0) return;
   if (chunk.formatChanged && chunk.edits.length === 0) {
-    message.value = t('msg.formatOnly');
+    statusMessage.value = msg('msg.formatOnly');
+    return;
+  }
+  const story = chunkStoryOf(chunk);
+  if (story === 'header' || story === 'footer') {
+    statusMessage.value = msg('msg.storyManual', {
+      scope: msg(story === 'header' ? 'scope.header' : 'scope.footer'),
+    });
     return;
   }
   busy.value = true;
   try {
+    const hadFormats = formatMaps.left !== null;
     const outcome = await acceptChunkRight(
       left,
       chunk,
@@ -302,9 +346,14 @@ async function handleAcceptRight(): Promise<void> {
       activeIndex.value,
       paraIdMaps.left,
     );
-    message.value = outcome.ok ? outcome.message : t('msg.acceptFailed', { error: outcome.message });
+    statusMessage.value = outcome.ok
+      ? { text: outcome.message }
+      : msg('msg.acceptFailed', { error: outcome.message });
     if (outcome.ok) {
-      if (chunk.kind !== 'modified') formatMaps.left = null;
+      if (chunk.kind !== 'modified') {
+        formatMaps.left = null;
+        if (hadFormats) await rebuildLeftFormats(left);
+      }
       if (keptLeft.value.has(chunk.id)) {
         const next = new Set(keptLeft.value);
         next.delete(chunk.id);
@@ -313,7 +362,7 @@ async function handleAcceptRight(): Promise<void> {
       recompute(false);
     }
   } catch (error) {
-    message.value = t('msg.acceptFailed', {
+    statusMessage.value = msg('msg.acceptFailed', {
       error: error instanceof Error ? error.message : String(error),
     });
   } finally {
@@ -327,7 +376,7 @@ function handleKeepLeft(): void {
   const next = new Set(keptLeft.value);
   next.add(chunk.id);
   keptLeft.value = next;
-  message.value = t('msg.kept', {
+  statusMessage.value = msg('msg.kept', {
     snippet: snippet(chunk.left?.text ?? chunk.right?.text),
   });
   step(1);
@@ -337,14 +386,34 @@ async function handleAcceptAll(): Promise<void> {
   const left = leftEditor.value;
   const result = diff.value;
   if (!left || !result || result.chunks.length === 0) return;
+  const bodyChunks = result.chunks.filter((chunk) => chunkStoryOf(chunk) === 'body');
+  const pendingStory = result.chunks.filter(
+    (chunk) => chunkStoryOf(chunk) !== 'body' && !keptLeft.value.has(chunk.id),
+  ).length;
+  if (bodyChunks.length === 0) {
+    statusMessage.value =
+      pendingStory > 0
+        ? msg('accept.batch.storyOnly', { count: pendingStory })
+        : msg('accept.batch.none');
+    return;
+  }
   busy.value = true;
   try {
-    const outcome = await acceptAllChunks(left, result.chunks, paraIdMaps.left, keptLeft.value);
-    if (outcome.inserted > 0 || outcome.deleted > 0) formatMaps.left = null;
+    const hadFormats = formatMaps.left !== null;
+    const outcome = await acceptAllChunks(left, bodyChunks, paraIdMaps.left, keptLeft.value);
+    if (outcome.inserted > 0 || outcome.deleted > 0) {
+      formatMaps.left = null;
+      if (hadFormats) await rebuildLeftFormats(left);
+    }
     if (outcome.changed) recompute(false);
-    message.value = outcome.message;
+    statusMessage.value =
+      pendingStory > 0
+        ? {
+            text: `${outcome.message} ${t('accept.batch.skippedStory', { count: pendingStory })}`,
+          }
+        : { text: outcome.message };
   } catch (error) {
-    message.value = t('msg.batchFailed', {
+    statusMessage.value = msg('msg.batchFailed', {
       error: error instanceof Error ? error.message : String(error),
     });
   } finally {
@@ -356,13 +425,13 @@ function handleKeepAll(): void {
   const result = diff.value;
   if (!result || result.chunks.length === 0) return;
   keptLeft.value = new Set(result.chunks.map((chunk) => chunk.id));
-  message.value = t('msg.keptAll', { count: result.chunks.length });
+  statusMessage.value = msg('msg.keptAll', { count: result.chunks.length });
 }
 
 async function openFile(side: 'left' | 'right', file: File | null | undefined): Promise<void> {
   if (!file) return;
   if (!file.name.toLowerCase().endsWith('.docx')) {
-    message.value = t('msg.onlyDocx');
+    statusMessage.value = msg('msg.onlyDocx');
     return;
   }
   try {
@@ -392,13 +461,13 @@ async function openFile(side: 'left' | 'right', file: File | null | undefined): 
     diff.value = null;
     activeId.value = null;
     keptLeft.value = new Set();
-    message.value = t('msg.loaded', {
-      side: t(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+    statusMessage.value = msg('msg.loaded', {
+      side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
       name: file.name,
-      note: hasRevisions ? t('msg.revisionNote') : '',
+      note: hasRevisions ? msg('msg.revisionNote') : '',
     });
   } catch (error) {
-    message.value = t('msg.readFailed', {
+    statusMessage.value = msg('msg.readFailed', {
       error: error instanceof Error ? error.message : String(error),
     });
   }
@@ -407,7 +476,7 @@ async function openFile(side: 'left' | 'right', file: File | null | undefined): 
 async function handleExport(): Promise<void> {
   const left = leftEditor.value;
   if (!left) {
-    message.value = t('msg.needLeft');
+    statusMessage.value = msg('msg.needLeft');
     return;
   }
   busy.value = true;
@@ -437,14 +506,38 @@ async function handleExport(): Promise<void> {
     if (cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
     if (meta.revisions > 0) notes.push(t('note.remaining', { count: meta.revisions }));
     if (meta.comments > 0) notes.push(t('note.comments', { count: meta.comments }));
-    message.value = t('msg.exported', { notes: notes.join(t('note.sep')) });
+    statusMessage.value = { text: t('msg.exported', { notes: notes.join(t('note.sep')) }) };
   } catch (error) {
-    message.value = t('msg.exportFailed', {
+    statusMessage.value = msg('msg.exportFailed', {
       error: error instanceof Error ? error.message : String(error),
     });
   } finally {
     busy.value = false;
   }
+}
+
+function handleExportReport(): void {
+  const result = diff.value;
+  if (!result || result.chunks.length === 0) {
+    statusMessage.value = msg('msg.reportEmpty');
+    return;
+  }
+  const html = buildDiffReport({
+    result,
+    leftName: leftName.value,
+    rightName: rightName.value,
+    rules: { ...rules },
+    kept: keptLeft.value,
+    generatedAt: new Date(),
+  });
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = diffReportFileName(leftName.value);
+  link.click();
+  URL.revokeObjectURL(url);
+  statusMessage.value = msg('msg.reportExported');
 }
 
 function onFileInput(side: 'left' | 'right', event: Event): void {
@@ -460,6 +553,22 @@ function onCompanyInput(event: Event): void {
     .split(/[,，;；\s]+/)
     .map((word) => word.trim())
     .filter(Boolean);
+}
+
+function scrollContainerOf(side: 'left' | 'right'): HTMLElement | null {
+  return findScrollContainer(side === 'left' ? leftPaneEl.value : rightPaneEl.value);
+}
+
+async function switchPane(side: 'left' | 'right'): Promise<void> {
+  if (side === activePane.value) return;
+  const current = scrollContainerOf(activePane.value);
+  if (current) paneScroll[activePane.value] = current.scrollTop;
+  activePane.value = side;
+  await nextTick();
+  requestAnimationFrame(() => {
+    const target = scrollContainerOf(side);
+    if (target && paneScroll[side] > 0) target.scrollTop = paneScroll[side];
+  });
 }
 </script>
 
@@ -552,6 +661,9 @@ function onCompanyInput(event: Event): void {
         <button :disabled="!leftEditor || !rightEditor" @click="recompute(true)">
           {{ t('action.recompute') }}
         </button>
+        <button :disabled="!diff || diff.chunks.length === 0 || busy" @click="handleExportReport">
+          {{ t('action.report') }}
+        </button>
       </div>
 
       <div class="rules">
@@ -577,10 +689,18 @@ function onCompanyInput(event: Event): void {
           :value="companyText"
           @input="onCompanyInput"
         />
+        <label>
+          <input type="checkbox" v-model="includeHeadersFooters" />
+          {{ t('rules.headersFooters') }}
+        </label>
       </div>
     </div>
 
-    <div v-if="activeChunk" :class="`detail-bar detail-bar--${activeChunk.kind}`">
+    <div
+      v-if="activeChunk"
+      :class="`detail-bar detail-bar--${activeChunk.kind}`"
+      aria-live="polite"
+    >
       <span class="detail-kind">{{ activeLabel }}</span>
       <div class="detail-texts">
         <span v-if="activeChunk.left" class="detail-left">
@@ -599,14 +719,14 @@ function onCompanyInput(event: Event): void {
       <button
         :class="activePane === 'left' ? 'active' : ''"
         :aria-pressed="activePane === 'left'"
-        @click="activePane = 'left'"
+        @click="switchPane('left')"
       >
         {{ t('mobile.left') }}
       </button>
       <button
         :class="activePane === 'right' ? 'active' : ''"
         :aria-pressed="activePane === 'right'"
-        @click="activePane = 'right'"
+        @click="switchPane('right')"
       >
         {{ t('mobile.right') }}
       </button>
@@ -645,7 +765,7 @@ function onCompanyInput(event: Event): void {
     </main>
 
     <footer class="status-bar">
-      <span class="status-message">{{ message }}</span>
+      <span class="status-message" role="status" aria-live="polite">{{ message }}</span>
       <span class="status-meta">
         {{ t('status.paragraphs', {
           left: paragraphCounts.left,

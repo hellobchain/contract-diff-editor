@@ -57,7 +57,7 @@ function check(name, ok, detail = '') {
 }
 
 function detailText(page, selector) {
-  return page.locator(selector).textContent();
+  return page.evaluate((sel) => document.querySelector(sel)?.textContent ?? null, selector);
 }
 
 async function seekChunk(page, predicate, maxSteps = 40) {
@@ -119,11 +119,13 @@ try {
       stats.modified === 8 && stats.added === 2 && stats.deleted === 2 && stats.formatted === 1,
       JSON.stringify(stats));
     check(
-      '页眉页脚不参与比对',
+      '页眉页脚默认不参与比对',
       chunks.every(
         (chunk) =>
           !chunk.left?.includes('合同编号：HX-2026-001 · 法务部存档') &&
-          !chunk.right?.includes('合同编号：HX-2026-001 · 法务部存档'),
+          !chunk.right?.includes('合同编号：HX-2026-001 · 法务部存档') &&
+          !chunk.left?.includes('第二版') &&
+          !chunk.right?.includes('第二版'),
       ),
     );
     check(
@@ -160,6 +162,107 @@ try {
     );
   }
 
+  const a11y = await page.evaluate(() => {
+    const status = document.querySelector('.status-message');
+    return {
+      role: status?.getAttribute('role') ?? '',
+      live: status?.getAttribute('aria-live') ?? '',
+    };
+  });
+  check(
+    '状态栏提供 aria-live 播报',
+    a11y.role === 'status' && a11y.live === 'polite',
+    JSON.stringify(a11y),
+  );
+
+  const keyboardBefore = await detailText(page, '.nav-count');
+  await page.evaluate(() => {
+    const button = Array.from(document.querySelectorAll('.nav-group button')).find((el) =>
+      (el.textContent ?? '').includes('下一处'),
+    );
+    button?.focus();
+  });
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  const keyboardAfter = await detailText(page, '.nav-count');
+  check(
+    '键盘 Enter 触发差异导航',
+    Boolean(keyboardBefore) && keyboardBefore !== keyboardAfter,
+    `${keyboardBefore} -> ${keyboardAfter}`,
+  );
+
+  const reportDir = mkdtempSync(path.join(tmpdir(), 'contract-diff-report-'));
+  const reportPromise = page.waitForEvent('download', { timeout: 30_000 });
+  await page.getByRole('button', { name: '导出报告' }).click();
+  const reportDownload = await reportPromise;
+  const reportPath = path.join(reportDir, reportDownload.suggestedFilename());
+  await reportDownload.saveAs(reportPath);
+  const reportHtml = readFileSync(reportPath, 'utf8');
+  check(
+    '导出差异报告（HTML）',
+    reportDownload.suggestedFilename().endsWith('.html') &&
+      reportHtml.includes('合同差异报告') &&
+      reportHtml.includes('complex-old.docx') &&
+      reportHtml.includes('差异明细') &&
+      reportHtml.includes('<table'),
+    reportDownload.suggestedFilename(),
+  );
+
+  // --- header/footer comparison scope ---
+  const scopeBaseline = await page.evaluate(() => window.__cd.diff.stats.total);
+  await page.getByRole('checkbox', { name: '比较页眉页脚' }).check();
+  await page.waitForFunction(
+    (base) => window.__cd?.diff?.stats.total === base + 1,
+    scopeBaseline,
+    { timeout: 15_000 },
+  );
+  const scopeOn = await page.evaluate(() => ({
+    total: window.__cd.diff.stats.total,
+    header: window.__cd.diff.chunks
+      .filter((chunk) => (chunk.left?.blockId ?? chunk.right?.blockId ?? '').startsWith('/word/header'))
+      .map((chunk) => ({
+        kind: chunk.kind,
+        left: chunk.left?.text ?? null,
+        right: chunk.right?.text ?? null,
+      })),
+  }));
+  check(
+    '开启后纳入页眉差异',
+    scopeOn.total === scopeBaseline + 1 &&
+      scopeOn.header.length === 1 &&
+      scopeOn.header[0].kind === 'modified' &&
+      Boolean(scopeOn.header[0].left?.includes('机密')) &&
+      Boolean(scopeOn.header[0].right?.includes('第二版')),
+    JSON.stringify(scopeOn),
+  );
+
+  const foundHeader = await seekChunk(page, async () => {
+    const label = await detailText(page, '.detail-kind');
+    return Boolean(label && label.includes('页眉'));
+  });
+  check('导航到页眉差异并标注范围', foundHeader);
+  if (foundHeader) {
+    const guardBefore = await page.evaluate(() => window.__cd.diff.stats.total);
+    await page.getByRole('button', { name: '接受右侧' }).click();
+    await page.waitForTimeout(400);
+    const guardMessage = (await detailText(page, '.status-message')) ?? '';
+    const guardAfter = await page.evaluate(() => window.__cd.diff.stats.total);
+    check(
+      '页眉差异阻止自动接受并提示手动调整',
+      guardMessage.includes('页眉') &&
+        guardMessage.includes('手动调整') &&
+        guardAfter === guardBefore,
+      `${guardMessage} | ${guardBefore} -> ${guardAfter}`,
+    );
+  }
+
+  await page.getByRole('checkbox', { name: '比较页眉页脚' }).uncheck();
+  await page.waitForFunction(
+    (base) => window.__cd?.diff?.stats.total === base,
+    scopeBaseline,
+    { timeout: 15_000 },
+  );
+
   const foundCell = await seekChunk(page, async () => {
     const text = (await detailText(page, '.detail-left'))?.replace(/\s+/g, ' ').trim();
     return text === '左 10';
@@ -192,7 +295,7 @@ try {
 
   const batchBefore = await page.evaluate(() => window.__cd.diff.stats.total);
   await page.getByRole('button', { name: '全部接受' }).click();
-  await page.waitForFunction(() => window.__cd?.diff?.stats.total === 0, null, {
+  await page.waitForFunction(() => window.__cd?.diff?.stats.total === 1, null, {
     timeout: 30_000,
   });
   await page.waitForTimeout(400);
@@ -201,9 +304,13 @@ try {
     message: document.querySelector('.status-message')?.textContent ?? '',
   }));
   check(
-    '批量接受清除文本与结构差异',
-    batchBefore > 0 && batchState.stats.total === 0,
-    `${batchBefore} -> ${batchState.stats.total}`,
+    '批量接受清除文本与结构差异并恢复格式检测',
+    batchBefore > 1 &&
+      batchState.stats.modified === 1 &&
+      batchState.stats.formatted === 1 &&
+      batchState.stats.added === 0 &&
+      batchState.stats.deleted === 0,
+    `${batchBefore} -> ${JSON.stringify(batchState.stats)}`,
   );
   check(
     '批量接受报告跳过的格式差异',
@@ -224,6 +331,65 @@ try {
     header === 'PK' && statSync(exportPath).size > 10_000,
     `${header} ${statSync(exportPath).size}B`,
   );
+
+  // --- header/footer differences stay out of batch accept ---
+  await page.getByRole('checkbox', { name: '比较页眉页脚' }).check();
+  await page.waitForFunction(() => window.__cd?.diff?.stats.total === 2, null, {
+    timeout: 15_000,
+  });
+  await page.getByRole('button', { name: '全部接受' }).click();
+  await page.waitForTimeout(600);
+  const storyBatch = await page.evaluate(() => ({
+    total: window.__cd.diff.stats.total,
+    message: document.querySelector('.status-message')?.textContent ?? '',
+  }));
+  check(
+    '批量接受跳过页眉页脚差异',
+    storyBatch.total === 2 && storyBatch.message.includes('页眉/页脚'),
+    JSON.stringify(storyBatch),
+  );
+  await page.getByRole('checkbox', { name: '比较页眉页脚' }).uncheck();
+  await page.waitForFunction(() => window.__cd?.diff?.stats.total === 1, null, {
+    timeout: 15_000,
+  });
+
+  // --- mobile tab scroll preservation ---
+  await page.setViewportSize({ width: 480, height: 900 });
+  await page.waitForTimeout(500);
+  const scrolledTop = await page.evaluate(() => {
+    const visible = Array.from(document.querySelectorAll('.pane')).find(
+      (el) => getComputedStyle(el).display !== 'none',
+    );
+    const container = visible?.querySelector('.docx-editor__scroll-container');
+    if (!container) return null;
+    const range = container.scrollHeight - container.clientHeight;
+    container.scrollTop = Math.min(400, Math.max(0, range));
+    return { top: container.scrollTop, range };
+  });
+  check(
+    '移动端窗格可滚动',
+    scrolledTop !== null && scrolledTop.range > 50 && scrolledTop.top > 50,
+    JSON.stringify(scrolledTop),
+  );
+  await page.locator('.mobile-pane-tabs button').nth(1).click();
+  await page.waitForTimeout(400);
+  await page.locator('.mobile-pane-tabs button').nth(0).click();
+  await page.waitForTimeout(400);
+  const restoredTop = await page.evaluate(() => {
+    const visible = Array.from(document.querySelectorAll('.pane')).find(
+      (el) => getComputedStyle(el).display !== 'none',
+    );
+    return visible?.querySelector('.docx-editor__scroll-container')?.scrollTop ?? null;
+  });
+  check(
+    '标签切换后恢复滚动位置',
+    restoredTop !== null &&
+      scrolledTop !== null &&
+      Math.abs(restoredTop - scrolledTop.top) < 5,
+    `${scrolledTop?.top} -> ${restoredTop}`,
+  );
+  await page.setViewportSize({ width: 1700, height: 1000 });
+  await page.waitForTimeout(500);
 
   // --- revision + comment scenario: compare the final text and export cleanly ---
   await inputs.nth(0).setInputFiles(REV_OLD_DOCX);
@@ -411,11 +577,17 @@ try {
       (button) => button.textContent === 'Next',
     ),
     lang: document.documentElement.lang,
+    message: document.querySelector('.status-message')?.textContent ?? '',
   }));
   check(
     '切换英文界面',
     english.title === 'Contract Diff' && english.next && english.lang === 'en',
     JSON.stringify(english),
+  );
+  check(
+    '切换语言不重置状态提示',
+    english.message.length > 0 && english.message !== 'Language switched',
+    english.message,
   );
 
   await page.locator('.lang-switch button').nth(0).click();

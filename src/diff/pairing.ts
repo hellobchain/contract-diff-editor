@@ -28,22 +28,27 @@ export function textSimilarity(a: string, b: string, rules: IgnoreRules): number
 
 const TABLE_CELL_MIN_DEPTH = 6;
 
-function isTableCellBlock(blockId: string): boolean {
-  const hash = blockId.indexOf('#');
-  if (hash < 0) return false;
-  const segments = blockId.slice(hash + 1).split('.');
-  if (segments.length < TABLE_CELL_MIN_DEPTH) return false;
-  return segments.every((segment) => /^\d+$/.test(segment));
-}
-
 /**
  * Table cells often hold a single short value ("10" vs "12"), where character
  * similarity is zero even though the two documents agree on the cell's position.
- * Falling back to the structural path keeps those cells pairable.
+ * Cells are therefore compared by their row/cell/paragraph coordinates. The
+ * leading body index is deliberately left out: inserting or deleting paragraphs
+ * earlier in the document shifts the index of every following table, which would
+ * otherwise turn an edited cell into a deletion plus an addition.
  */
+function tableCellPath(blockId: string): string | null {
+  const hash = blockId.indexOf('#');
+  if (hash < 0) return null;
+  const segments = blockId.slice(hash + 1).split('.');
+  if (segments.length < TABLE_CELL_MIN_DEPTH) return null;
+  if (!segments.every((segment) => /^\d+$/.test(segment))) return null;
+  return `${blockId.slice(0, hash)}#${segments.length}:${segments.slice(-3).join('.')}`;
+}
+
 function pairSimilarity(left: ParaInfo, right: ParaInfo, rules: IgnoreRules): number {
   const sim = textSimilarity(left.text, right.text, rules);
-  if (left.blockId === right.blockId && isTableCellBlock(left.blockId)) {
+  const leftPath = tableCellPath(left.blockId);
+  if (leftPath !== null && leftPath === tableCellPath(right.blockId)) {
     return Math.max(sim, 0.35);
   }
   return sim;

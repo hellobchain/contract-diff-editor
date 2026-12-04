@@ -79,7 +79,7 @@ onBeforeUnmount(() => {
         mode="edit"
         zoom-mode="auto"
         :locale="lang === 'zh' ? 'zh-CN' : 'en-US'"
-        author="合同比对"
+        :author="t('pane.author')"
         @ready="ready = true"
         @change="emit('changed')"
       >
@@ -89,7 +89,16 @@ onBeforeUnmount(() => {
         </Viewport>
       </Root>
       <div v-else class="pane-empty">{{ props.hint }}</div>
-      <div v-if="props.bytes && !ready" class="pane-loading">{{ t('pane.loading') }}</div>
+      <div v-if="props.bytes && !ready" class="pane-loading" role="status">
+        <span class="sr-only">{{ t('pane.loading') }}</span>
+        <div class="pane-skeleton" aria-hidden="true">
+          <span
+            v-for="line in 9"
+            :key="line"
+            :class="['skeleton-line', { 'skeleton-line--short': line % 3 === 0 }]"
+          ></span>
+        </div>
+      </div>
     </div>
   </section>
 </template>

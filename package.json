@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build",
+    "build": "vue-tsc --noEmit && vite build && node scripts/check-bundle-budget.mjs",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
+    "check:bundle": "node scripts/check-bundle-budget.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "node e2e/run-e2e.mjs",
-    "e2e:large": "node e2e/run-large-e2e.mjs"
+    "e2e:large": "node e2e/run-large-e2e.mjs",
+    "e2e:huge": "node e2e/run-large-e2e.mjs huge"
   },
   "dependencies": {
     "@docx-editor.dev/core": "^2.42.1",

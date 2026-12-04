@@ -4,6 +4,7 @@ import { DEFAULT_RULES, normalizeText } from './normalize';
 import { buildSections, hashText } from './clause';
 import { alignParagraphs, pairSections } from './pairing';
 import { diffParagraphs } from './wordDiff';
+import { isComparableBlockId } from '../docx/body';
 import type { FormatMap, ParagraphFormat } from '../docx/formatCompare';
 import { compareParagraphFormat, paragraphFormatsEqual } from '../docx/formatCompare';
 
@@ -231,6 +232,71 @@ export function computeDiff(
   };
 
   return { chunks, groups, leftToRight, rightToLeft, stats };
+}
+
+function partOf(blockId: string): string {
+  const index = blockId.indexOf('#');
+  return index >= 0 ? blockId.slice(0, index) : '';
+}
+
+export function mergeDiffs(results: readonly DiffResult[]): DiffResult {
+  const chunks: DiffChunk[] = [];
+  const groups: DiffGroup[] = [];
+  const leftToRight = new Map<string, string>();
+  const rightToLeft = new Map<string, string>();
+  for (const result of results) {
+    chunks.push(...result.chunks);
+    groups.push(...result.groups);
+    for (const [left, right] of result.leftToRight) leftToRight.set(left, right);
+    for (const [right, left] of result.rightToLeft) rightToLeft.set(right, left);
+  }
+  const stats = {
+    modified: chunks.filter((chunk) => chunk.kind === 'modified').length,
+    added: chunks.filter((chunk) => chunk.kind === 'added').length,
+    deleted: chunks.filter((chunk) => chunk.kind === 'deleted').length,
+    formatted: chunks.filter((chunk) => chunk.formatChanged).length,
+    total: chunks.length,
+    groups: groups.length,
+  };
+  return { chunks, groups, leftToRight, rightToLeft, stats };
+}
+
+/**
+ * Paragraphs live in separate document parts (body, headers, footers). Aligning them
+ * across parts would pair unrelated text, so each part is diffed on its own and the
+ * results are concatenated: body first, then story parts in document order.
+ */
+export function computeScopedDiff(
+  leftParagraphs: readonly ParaInfo[],
+  rightParagraphs: readonly ParaInfo[],
+  rules: IgnoreRules = DEFAULT_RULES,
+  formats?: DiffFormats,
+  includeHeadersFooters = false,
+): DiffResult {
+  const left = leftParagraphs.filter((para) =>
+    isComparableBlockId(para.blockId, includeHeadersFooters),
+  );
+  const right = rightParagraphs.filter((para) =>
+    isComparableBlockId(para.blockId, includeHeadersFooters),
+  );
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  for (const para of [...left, ...right]) {
+    const part = partOf(para.blockId);
+    if (!seen.has(part)) {
+      seen.add(part);
+      parts.push(part);
+    }
+  }
+  const results = parts.map((part) =>
+    computeDiff(
+      left.filter((para) => partOf(para.blockId) === part),
+      right.filter((para) => partOf(para.blockId) === part),
+      rules,
+      formats,
+    ),
+  );
+  return mergeDiffs(results);
 }
 
 export function toParaInfos(
