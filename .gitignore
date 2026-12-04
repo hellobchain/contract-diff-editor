@@ -3,3 +3,4 @@ dist/
 tasks/
 .qoder-office-docx-locks/
 .trae/
+*.log
