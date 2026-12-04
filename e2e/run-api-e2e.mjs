@@ -22,7 +22,7 @@ function check(name, ok, detail = '') {
 }
 
 const serverLog = [];
-const server = spawn(process.execPath, ['--import', './server/ts-resolve.mjs', 'server/main.ts'], {
+const server = spawn(process.execPath, ['server/main.js'], {
   cwd: ROOT,
   env: {
     ...process.env,

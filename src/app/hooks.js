@@ -1,0 +1,16 @@
+/**
+ * Cross-module callbacks. `app.ts` installs the implementations once the shell and panes
+ * exist; the other modules only call them, which keeps the import graph acyclic.
+ */
+
+export function createHooks() {
+  return {
+    onEditor: () => {},
+    onReady: () => {},
+    onChange: () => {},
+    onPaneLayout: () => {},
+    loadDocument: async () => {},
+    scheduleCards: () => {},
+    closeCards: () => {},
+  };
+}

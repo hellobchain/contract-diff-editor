@@ -44,7 +44,7 @@ export async function ensureDevServer() {
   const backendPort = Number(process.env.API_TARGET?.match(/:(\d+)/)?.[1] ?? 8080);
   const backend = spawn(
     process.execPath,
-    ['--import', './server/ts-resolve.mjs', 'server/main.ts'],
+    ['server/main.js'],
     {
       cwd: ROOT,
       env: {
