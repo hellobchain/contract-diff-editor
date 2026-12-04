@@ -39,7 +39,7 @@ export interface Actions {
   toggleEditMode(side: Side): void;
   toggleTrackChanges(side: Side): void;
   toggleSyncScroll(): void;
-  toggleAutosave(): void;
+  toggleAutosave(side: Side): void;
   handleSave(side: Side): Promise<void>;
   markDirty(side: Side): void;
   scheduleAutosave(side: Side): void;
@@ -399,7 +399,7 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
 
   /** Debounced autosave; failures are silent so typing is never interrupted. */
   const scheduleAutosave = (side: Side): void => {
-    if (!state.autosaveEnabled) return;
+    if (!state.autosaveEnabled[side]) return;
     if (runtime.autosaveTimer) window.clearTimeout(runtime.autosaveTimer);
     runtime.autosaveTimer = window.setTimeout(() => {
       runtime.autosaveTimer = 0;
@@ -776,9 +776,9 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     notify();
   };
 
-  const toggleAutosave = (): void => {
-    state.autosaveEnabled = !state.autosaveEnabled;
-    if (!state.autosaveEnabled && runtime.autosaveTimer) {
+  const toggleAutosave = (side: Side): void => {
+    state.autosaveEnabled[side] = !state.autosaveEnabled[side];
+    if (!state.autosaveEnabled[side] && runtime.autosaveTimer) {
       window.clearTimeout(runtime.autosaveTimer);
       runtime.autosaveTimer = 0;
     }

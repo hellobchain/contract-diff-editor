@@ -21,6 +21,7 @@ export interface Pane {
   badgeEl: HTMLElement;
   modeEl: HTMLButtonElement;
   trackEl: HTMLButtonElement;
+  autosaveEl: HTMLButtonElement;
   saveEl: HTMLButtonElement;
   dirtyEl: HTMLElement;
   revPrevEl: HTMLButtonElement;
@@ -44,6 +45,7 @@ export interface PaneHandlers {
   onClick(side: Side, event: MouseEvent): void;
   onToggleEdit(side: Side): void;
   onToggleTrack(side: Side): void;
+  onToggleAutosave(side: Side): void;
   onSave(side: Side): void;
   onStepReview(side: Side, direction: 1 | -1): void;
   onResolveReview(side: Side, action: 'accept' | 'reject'): void;
@@ -89,6 +91,11 @@ export function createPaneHost(ctx: AppContext): PaneHost {
       class: 'pane-track',
       attrs: { type: 'button', title: t('pane.trackTitle') },
       on: { click: () => handlers.onToggleTrack(side) },
+    });
+    const autosaveEl = h('button', {
+      class: 'pane-autosave',
+      attrs: { type: 'button', title: t('action.autosaveTitle') },
+      on: { click: () => handlers.onToggleAutosave(side) },
     });
     const saveEl = h('button', {
       class: 'pane-save',
@@ -182,7 +189,7 @@ export function createPaneHost(ctx: AppContext): PaneHost {
           class: 'pane-head',
           children: [
             h('div', { class: 'pane-title', children: [nameEl, fileEl, reviewEl] }),
-            h('div', { class: 'pane-tools', children: [modeEl, trackEl, saveEl, dirtyEl, badgeEl] }),
+            h('div', { class: 'pane-tools', children: [modeEl, trackEl, autosaveEl, saveEl, dirtyEl, badgeEl] }),
           ],
         }),
         revBar,
@@ -200,6 +207,7 @@ export function createPaneHost(ctx: AppContext): PaneHost {
       badgeEl,
       modeEl,
       trackEl,
+      autosaveEl,
       saveEl,
       dirtyEl,
       revPrevEl,
@@ -251,6 +259,12 @@ export function createPaneHost(ctx: AppContext): PaneHost {
     pane.trackEl.setAttribute('aria-pressed', String(tracking));
     pane.trackEl.title = t('pane.trackTitle');
     setDisabled(pane.trackEl, !editor || state.busy);
+
+    const autosave = state.autosaveEnabled[side];
+    setText(pane.autosaveEl, t(autosave ? 'action.autosaveOn' : 'action.autosaveOff'));
+    pane.autosaveEl.setAttribute('aria-pressed', String(autosave));
+    pane.autosaveEl.title = t('action.autosaveTitle');
+    setDisabled(pane.autosaveEl, !editor || state.busy);
 
     const dirty = state.dirty[side];
     setText(pane.saveEl, t('pane.save'));

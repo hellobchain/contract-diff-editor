@@ -69,7 +69,6 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
     onRecompute: () => actions.recompute(true),
     onReport: actions.handleExportReport,
     onToggleSync: actions.toggleSyncScroll,
-    onToggleAutosave: actions.toggleAutosave,
     onRule: actions.onRuleChange,
     onCompany: actions.onCompanyInput,
     onSwitchPane: actions.switchPane,
@@ -80,6 +79,9 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
     onClick: actions.onPaneClick,
     onToggleEdit: actions.toggleEditMode,
     onToggleTrack: actions.toggleTrackChanges,
+    onToggleAutosave: (side: Side) => {
+      actions.toggleAutosave(side);
+    },
     onSave: (side: Side) => {
       void actions.handleSave(side);
     },

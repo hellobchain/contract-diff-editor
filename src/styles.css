@@ -519,6 +519,17 @@
   font-weight: 600;
 }
 
+.app .pane-autosave[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.app .pane-autosave[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+
 .app .pane-save:hover:not(:disabled) {
   background: #e0e7ff;
   border-color: #a5b4fc;

@@ -22,7 +22,6 @@ export interface ShellHandlers {
   onRecompute(): void;
   onReport(): void;
   onToggleSync(): void;
-  onToggleAutosave(): void;
   onRule(name: RuleName, checked: boolean): void;
   onCompany(value: string): void;
   onSwitchPane(side: Side): void;
@@ -156,11 +155,6 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
     attrs: { type: 'button' },
     on: { click: () => handlers.onToggleSync() },
   });
-  const autosaveButton = h('button', {
-    class: 'toggle',
-    attrs: { type: 'button' },
-    on: { click: () => handlers.onToggleAutosave() },
-  });
 
   const ruleControls = [
     ruleControl('whitespace', handlers),
@@ -196,7 +190,6 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
               recomputeButton,
               reportButton,
               syncButton,
-              autosaveButton,
             ],
           }),
         ],
@@ -328,13 +321,6 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
     setText(syncButton, t(current.syncScroll ? 'action.syncScrollOn' : 'action.syncScrollOff'));
     syncButton.setAttribute('aria-pressed', String(current.syncScroll));
     syncButton.setAttribute('title', t('action.syncScrollTitle'));
-
-    setText(
-      autosaveButton,
-      t(current.autosaveEnabled ? 'action.autosaveOn' : 'action.autosaveOff'),
-    );
-    autosaveButton.setAttribute('aria-pressed', String(current.autosaveEnabled));
-    autosaveButton.setAttribute('title', t('action.autosaveTitle'));
 
     const ruleText: Record<RuleName, string> = {
       whitespace: t('rules.whitespace'),

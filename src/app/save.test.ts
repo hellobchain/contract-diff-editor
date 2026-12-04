@@ -127,34 +127,60 @@ describe('save actions', () => {
     expect(ctx.state.dirty.left).toBe(true);
   });
 
-  it('autosave is enabled by default', () => {
-    expect(ctx.state.autosaveEnabled).toBe(true);
+  it('autosave is enabled by default on both sides', () => {
+    expect(ctx.state.autosaveEnabled.left).toBe(true);
+    expect(ctx.state.autosaveEnabled.right).toBe(true);
   });
 
-  it('toggleAutosave flips the switch and cancels a pending autosave', async () => {
+  it('toggleAutosave flips a side and cancels its pending autosave', async () => {
     const bytes = new ArrayBuffer(8);
     ctx.state.leftEditor = mockEditor(bytes);
     ctx.state.leftName = 'old.docx';
     ctx.state.originalBytes.left = new ArrayBuffer(4);
 
     actions.scheduleAutosave('left');
-    actions.toggleAutosave();
-    expect(ctx.state.autosaveEnabled).toBe(false);
+    actions.toggleAutosave('left');
+    expect(ctx.state.autosaveEnabled.left).toBe(false);
 
     // The pending autosave was cancelled; advancing time does not save.
     await vi.advanceTimersByTimeAsync(2000);
     expect(saveMock).not.toHaveBeenCalled();
 
     // Re-enable and schedule again — now it saves.
-    actions.toggleAutosave();
-    expect(ctx.state.autosaveEnabled).toBe(true);
+    actions.toggleAutosave('left');
+    expect(ctx.state.autosaveEnabled.left).toBe(true);
     actions.scheduleAutosave('left');
     await vi.advanceTimersByTimeAsync(2000);
     expect(saveMock).toHaveBeenCalledTimes(1);
   });
 
-  it('scheduleAutosave is a no-op when autosave is disabled', async () => {
-    ctx.state.autosaveEnabled = false;
+  it('autosave switches are independent per side', async () => {
+    const bytes = new ArrayBuffer(8);
+    ctx.state.leftEditor = mockEditor(bytes);
+    ctx.state.leftName = 'old.docx';
+    ctx.state.originalBytes.left = new ArrayBuffer(4);
+    ctx.state.rightEditor = mockEditor(bytes);
+    ctx.state.rightName = 'new.docx';
+    ctx.state.originalBytes.right = new ArrayBuffer(4);
+
+    // Disable only the left side; the right side stays on.
+    actions.toggleAutosave('left');
+    expect(ctx.state.autosaveEnabled.left).toBe(false);
+    expect(ctx.state.autosaveEnabled.right).toBe(true);
+
+    // Left autosave is a no-op.
+    actions.scheduleAutosave('left');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saveMock).not.toHaveBeenCalled();
+
+    // Right autosave still works.
+    actions.scheduleAutosave('right');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saveMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('scheduleAutosave is a no-op when the side autosave is disabled', async () => {
+    ctx.state.autosaveEnabled.left = false;
     const bytes = new ArrayBuffer(8);
     ctx.state.leftEditor = mockEditor(bytes);
     ctx.state.leftName = 'old.docx';
