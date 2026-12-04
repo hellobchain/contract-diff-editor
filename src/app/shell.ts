@@ -1,6 +1,7 @@
 import type { Side } from '../diff/locate';
-import { LANGS, t, type Lang } from '../i18n';
+import { LANGS, type Lang } from '../i18n';
 import { renderMessage } from '../i18nMessage';
+import type { AppContext } from './context';
 import { activeChunk, activeIndex, activeLabel, snippet } from './derive';
 import { h, replaceChildren, setClass, setDisabled, setText } from './dom';
 import type { AppState } from './state';
@@ -50,7 +51,7 @@ function ruleControl(name: RuleName, handlers: ShellHandlers): RuleControl {
   return { name, label, text, input };
 }
 
-export function createShell(handlers: ShellHandlers): Shell {
+export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
   const title = h('h1');
   const subtitle = h('p');
 
@@ -207,6 +208,7 @@ export function createShell(handlers: ShellHandlers): Shell {
   const shell: Shell = { root, panes, fallback, detailHost, render: () => {} };
 
   const render = (current: AppState): void => {
+    const t = ctx.i18n.t;
     document.documentElement.lang = current.lang === 'zh' ? 'zh-CN' : 'en';
     document.title = t('app.title');
 
@@ -289,20 +291,20 @@ export function createShell(handlers: ShellHandlers): Shell {
         class: `detail-bar detail-bar--${chunk.kind}`,
         attrs: { 'aria-live': 'polite' },
         children: [
-          h('span', { class: 'detail-kind', text: activeLabel(current) ?? '' }),
+          h('span', { class: 'detail-kind', text: activeLabel(current, t) ?? '' }),
           h('div', {
             class: 'detail-texts',
             children: [
               chunk.left
                 ? h('span', {
                     class: 'detail-left',
-                    children: [h('em', { text: t('detail.left') }), ` ${snippet(chunk.left.text)}`],
+                    children: [h('em', { text: t('detail.left') }), ` ${snippet(chunk.left.text, t)}`],
                   })
                 : null,
               chunk.right
                 ? h('span', {
                     class: 'detail-right',
-                    children: [h('em', { text: t('detail.right') }), ` ${snippet(chunk.right.text)}`],
+                    children: [h('em', { text: t('detail.right') }), ` ${snippet(chunk.right.text, t)}`],
                   })
                 : null,
               chunk.formatChanged
@@ -334,7 +336,7 @@ export function createShell(handlers: ShellHandlers): Shell {
     setText(fallback, t('pane.editorLoading'));
     fallback.hidden = current.editorModuleReady;
 
-    setText(statusMessage, renderMessage(current.statusMessage));
+    setText(statusMessage, renderMessage(current.statusMessage, t));
     setText(
       statusMeta,
       t('status.paragraphs', {

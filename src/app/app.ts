@@ -1,112 +1,154 @@
 import type { Side } from '../diff/locate';
-import { getLang, subscribeLang } from '../i18n';
-import {
-  handleAcceptAll,
-  handleAcceptRight,
-  handleExport,
-  handleExportReport,
-  handleKeepAll,
-  handleKeepLeft,
-  onCompanyInput,
-  onLangChange,
-  onRuleChange,
-  openFile,
-  recompute,
-  scheduleRecompute,
-  step,
-  switchPane,
-} from './actions';
-import { renderCards, scheduleCardUpdate } from './cards';
-import { hooks } from './hooks';
-import { createPane, loadPaneDocument, renderPane, setPaneLanguage, type Pane } from './pane';
+import { createI18n, type Lang } from '../i18n';
+import { createActions } from './actions';
+import { createCards } from './cards';
+import type { AppContext } from './context';
+import { createHooks } from './hooks';
+import { createPaneHost } from './pane';
 import { createShell } from './shell';
-import { notify, runtime, state, subscribe } from './state';
-import { rebindScrollSync } from './sync';
+import { createStore } from './state';
+import { createScrollSync } from './sync';
 
-export function mountApp(root: HTMLElement): void {
-  const shell = createShell({
+export interface AppOptions {
+  /** Overrides the initial language; defaults to the persisted one. */
+  lang?: Lang;
+  /** Pass `false` when the host owns the language and nothing should be persisted. */
+  persistLang?: boolean;
+}
+
+export interface AppInstance {
+  /** Tears down editors, listeners and DOM so a host can unmount cleanly. */
+  destroy(): void;
+}
+
+/**
+ * Mounts one comparison app into `root`. The container needs a definite height and the
+ * scoped `styles.css`; nothing outside `.app` is touched, so several instances can coexist.
+ */
+export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstance {
+  const i18n = createI18n({
+    lang: options.lang,
+    storageKey: options.persistLang === false ? null : undefined,
+  });
+  const store = createStore(i18n.getLang());
+  const hooks = createHooks();
+  const ctx: AppContext = {
+    state: store.state,
+    runtime: store.runtime,
+    i18n,
+    hooks,
+    subscribe: store.subscribe,
+    notify: store.notify,
+  };
+
+  const sync = createScrollSync(ctx);
+  const actions = createActions(ctx, sync);
+  const cards = createCards(ctx);
+  const panes = createPaneHost(ctx);
+
+  const shell = createShell(ctx, {
     onFile: (side, file) => {
-      void openFile(side, file);
+      void actions.openFile(side, file);
     },
     onExport: () => {
-      void handleExport();
+      void actions.handleExport();
     },
-    onLang: onLangChange,
-    onStep: step,
+    onLang: actions.onLangChange,
+    onStep: actions.step,
     onAcceptRight: () => {
-      void handleAcceptRight();
+      void actions.handleAcceptRight();
     },
     onAcceptAll: () => {
-      void handleAcceptAll();
+      void actions.handleAcceptAll();
     },
-    onKeepLeft: handleKeepLeft,
-    onKeepAll: handleKeepAll,
-    onRecompute: () => recompute(true),
-    onReport: handleExportReport,
-    onRule: onRuleChange,
-    onCompany: onCompanyInput,
-    onSwitchPane: switchPane,
+    onKeepLeft: actions.handleKeepLeft,
+    onKeepAll: actions.handleKeepAll,
+    onRecompute: () => actions.recompute(true),
+    onReport: actions.handleExportReport,
+    onRule: actions.onRuleChange,
+    onCompany: actions.onCompanyInput,
+    onSwitchPane: actions.switchPane,
   });
 
-  const panes: Record<Side, Pane> = { left: createPane('left'), right: createPane('right') };
-  runtime.paneEls.left = panes.left.root;
-  runtime.paneEls.right = panes.right.root;
-  shell.panes.append(panes.left.root, panes.right.root);
+  const paneHandlers = {
+    onPointerDown: actions.onPanePointerDown,
+    onClick: actions.onPaneClick,
+  };
+  const paneViews: Record<Side, ReturnType<typeof panes.create>> = {
+    left: panes.create('left', paneHandlers),
+    right: panes.create('right', paneHandlers),
+  };
+  ctx.runtime.paneEls.left = paneViews.left.root;
+  ctx.runtime.paneEls.right = paneViews.right.root;
+  shell.panes.append(paneViews.left.root, paneViews.right.root);
 
   const closeCards = (): void => {
-    state.cardOpen = false;
-    notify();
+    ctx.state.cardOpen = false;
+    ctx.notify();
   };
 
-  hooks.scheduleCards = () => scheduleCardUpdate(shell.root, closeCards);
+  hooks.scheduleCards = () => cards.schedule(shell.root, closeCards);
   hooks.closeCards = closeCards;
-  hooks.loadDocument = (side, bytes) => loadPaneDocument(panes[side], bytes);
+  hooks.loadDocument = (side, bytes) => panes.loadDocument(paneViews[side], bytes);
   hooks.onEditor = (side, editor) => {
     if (side === 'left') {
-      state.leftEditor = editor;
-      state.leftReady = false;
+      ctx.state.leftEditor = editor;
+      ctx.state.leftReady = false;
     } else {
-      state.rightEditor = editor;
-      state.rightReady = false;
+      ctx.state.rightEditor = editor;
+      ctx.state.rightReady = false;
     }
-    recompute();
+    actions.recompute();
   };
   hooks.onReady = (side) => {
-    if (side === 'left') state.leftReady = true;
-    else state.rightReady = true;
-    notify();
+    if (side === 'left') ctx.state.leftReady = true;
+    else ctx.state.rightReady = true;
+    ctx.notify();
   };
-  hooks.onChange = () => scheduleRecompute();
+  hooks.onChange = () => actions.scheduleRecompute();
   hooks.onPaneLayout = () => {
-    rebindScrollSync();
-    notify();
+    sync.rebind();
+    ctx.notify();
   };
 
-  subscribeLang(() => {
-    state.lang = getLang();
-    setPaneLanguage(panes.left);
-    setPaneLanguage(panes.right);
-    recompute();
+  const unsubscribeLang = i18n.subscribeLang(() => {
+    ctx.state.lang = i18n.getLang();
+    panes.setLanguage(paneViews.left);
+    panes.setLanguage(paneViews.right);
+    actions.recompute();
   });
 
   const debug = import.meta.env.DEV || import.meta.env.VITE_E2E === '1';
 
-  subscribe(() => {
-    shell.render(state);
-    renderPane(panes.left);
-    renderPane(panes.right);
-    renderCards(shell.root, closeCards);
+  const unsubscribeRender = ctx.subscribe(() => {
+    shell.render(ctx.state);
+    panes.render(paneViews.left);
+    panes.render(paneViews.right);
+    cards.render(shell.root, closeCards);
     if (debug) {
       (window as unknown as { __cd?: unknown }).__cd = {
-        left: state.leftEditor,
-        right: state.rightEditor,
-        paraIds: runtime.paraIdMaps,
-        diff: state.diff,
+        left: ctx.state.leftEditor,
+        right: ctx.state.rightEditor,
+        paraIds: ctx.runtime.paraIdMaps,
+        diff: ctx.state.diff,
       };
     }
   });
 
-  state.editorModuleReady = true;
+  ctx.state.editorModuleReady = true;
   root.replaceChildren(shell.root);
-  notify();
+  ctx.notify();
+
+  return {
+    destroy(): void {
+      unsubscribeLang();
+      panes.destroyEditor(paneViews.left);
+      panes.destroyEditor(paneViews.right);
+      unsubscribeRender();
+      actions.dispose();
+      cards.dispose();
+      sync.dispose();
+      shell.root.remove();
+    },
+  };
 }

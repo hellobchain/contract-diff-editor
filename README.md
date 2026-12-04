@@ -159,21 +159,25 @@ scripts\compose-down.bat     # 或 ./scripts/compose-down.sh
 
 ```
 src/
-  main.ts              # 入口：挂载应用外壳
-  i18n.ts              # 中英词典、插值与语言持久化
+  main.ts              # 入口：引入样式并挂载应用外壳
+  index.ts             # 公共入口：导出 mountApp 与类型（无副作用、不引入样式）
+  styles.css           # 应用样式，全部选择器作用域在 .app 下
+  page.css             # 独立页面脚手架（html/body/#root），宿主可替换
+  i18n.ts              # 中英词典、插值与语言持久化；createI18n() 工厂 + 默认实例
   i18nMessage.ts       # 状态消息描述符（切换语言时按新语言重渲染）
   app/
-    app.ts             # 装配外壳与窗格、订阅状态、暴露调试钩子
+    app.ts             # mountApp(root, options?)：装配各工厂、订阅状态、暴露调试钩子、返回 destroy()
+    context.ts         # AppContext：state/runtime/i18n/hooks/subscribe/notify 注入
     shell.ts           # 顶栏/工具栏/详情栏/状态栏 DOM 与 render()
     pane.ts            # 单侧窗格 DOM 与编辑器生命周期（动态 import 编辑器）
     editor.ts          # createDocxEditor 封装：attach、就绪判定、销毁、语言切换
     actions.ts         # 打开/导出/比对/导航/接受/保留/点击联动
-    state.ts           # 可变状态 + runtime 簿记 + subscribe/notify
+    state.ts           # createStore()：可变状态 + runtime 簿记 + subscribe/notify
     derive.ts          # 纯派生：当前差异、标签、滚动锚点
     cards.ts           # 差异卡片：定位、分段、渲染
     sync.ts            # 滚动同步绑定与卡片跟随
     dom.ts             # 最小 DOM 工具（h / setText / setClass / replaceChildren）
-    hooks.ts           # 模块间回调，避免循环依赖
+    hooks.ts           # createHooks()：模块间回调，避免循环依赖
   diff/
     clause.ts          # 条款标题识别与分节
     pairing.ts         # 节/段落对齐（含表格结构相似度）
@@ -199,6 +203,67 @@ Dockerfile             # 多阶段构建：Node 构建 + nginx 托管
 docker-compose.yml     # 单服务 Compose 部署
 deploy/nginx.conf      # SPA 回退、gzip、静态资源长缓存
 ```
+
+## 嵌入到宿主前端项目
+
+应用不依赖任何前端框架，样式全部作用域在 `.app` 下，状态与 i18n 都是工厂函数，因此同一页面可以挂载多个实例。
+
+```ts
+import './styles.css';
+import { mountApp } from './app/app';
+
+const app = mountApp(document.getElementById('contract-diff')!, {
+  lang: 'zh', // 可选：指定初始语言，缺省读取已持久化的语言
+  persistLang: false, // 可选：宿主自行管理语言时不写 localStorage
+});
+
+// 卸载：销毁两侧编辑器、监听与定时器，并移除 DOM
+app.destroy();
+```
+
+- 容器需要有确定高度（`.app` 使用 `height: 100%`），否则双屏区域不会撑开。
+- `src/page.css` 只是独立页面的 `html/body/#root` 脚手架，宿主可忽略或用宿主自己的全局样式替代。
+- 运行时依赖只有 `@docx-editor.dev/core`、`diff`、`string-similarity-js`；编辑器核心仍在首次载入文档时动态加载。
+
+## 在其他项目中引用本项目源码
+
+本项目未发布到 npm，其他项目以源码方式引用。公共入口是 `src/index.ts`：只导出 `mountApp` 与类型（`AppOptions` / `AppInstance` / `Lang`），无副作用、不引入样式，依赖图里也不含 `*.test.ts`。
+
+### 三种引用方式
+
+| 方式 | 做法 | 适用 |
+| --- | --- | --- |
+| git submodule（推荐） | `git submodule add <repo-url> vendor/contract-diff` | 需要跟随上游修复 |
+| 拷贝 `src/` | 拷到宿主 `src/vendor/contract-diff/`，可删掉 `*.test.ts` | 一次性集成、还要改代码 |
+| tsconfig paths | 仓库并列放置，宿主 `tsconfig.json` 加 `"paths": { "@contract-diff/*": ["../contract-diff-editor/src/*"] }` | 两个仓库同机开发 |
+
+宿主自行安装运行时依赖（版本与本项目对齐）：
+
+```bash
+npm i @docx-editor.dev/core@^2.42.1 diff@^9.0.0 string-similarity-js@^2.1.4
+```
+
+宿主用法（路径按实际引用方式替换）：
+
+```ts
+import '@contract-diff/styles.css';
+import { mountApp } from '@contract-diff/index';
+
+const app = mountApp(document.getElementById('contract-diff')!, { persistLang: false });
+// 卸载：app.destroy();
+```
+
+### 宿主必须满足的条件
+
+| 项 | 要求 |
+| --- | --- |
+| 打包器 | 需编译 TS 源码，支持 `.css` 导入、动态 `import()` 与 package `exports` 子路径（core 用到 `/store`、`/editor`、`/automation`、`/styles/editor.css`）；Vite 开箱可用 |
+| `import.meta.env` | `src/app/app.ts` 读取 `import.meta.env.DEV` 与 `VITE_E2E`；非 Vite 宿主需用 DefinePlugin 之类注入 `import.meta.env`，否则该行运行时报错 |
+| 类型 | 源码按 `strict` 编写；`src/vite-env.d.ts` 引用 `vite/client`，随源码一起引用即可 |
+| 容器 | 挂载容器要有确定高度 |
+| 样式 | 宿主显式引入 `src/styles.css`（全部作用域在 `.app` 下），`src/page.css` 可选 |
+| 测试文件 | `*.test.ts` 依赖 vitest 与 `samples/`，宿主不要编译它们（入口依赖图不含测试） |
+| 体积 | 编辑器核心约 5.9 MB 仍在首次载入文档时动态加载，宿主需保留代码分割 |
 
 ## 实现边界与已知限制
 

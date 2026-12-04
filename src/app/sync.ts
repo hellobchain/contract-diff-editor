@@ -1,7 +1,6 @@
-import { bindScrollSync, findScrollContainer, type ScrollSyncHandle } from '../diff/scrollSync';
 import type { Side } from '../diff/locate';
-import { hooks } from './hooks';
-import { runtime, state } from './state';
+import { bindScrollSync, findScrollContainer, type ScrollSyncHandle } from '../diff/scrollSync';
+import type { AppContext } from './context';
 
 interface Binding {
   handle: ScrollSyncHandle;
@@ -9,39 +8,49 @@ interface Binding {
   rightEl: HTMLElement;
 }
 
-let binding: Binding | null = null;
-
-const onFollow = (): void => {
-  hooks.scheduleCards();
-};
-
-export function scrollContainerOf(side: Side): HTMLElement | null {
-  return findScrollContainer(runtime.paneEls[side]);
+export interface ScrollSync {
+  scrollContainerOf(side: Side): HTMLElement | null;
+  /** Re-resolves the scroll containers and rebinds sync; panes rebuild their viewport per document. */
+  rebind(): void;
+  dispose(): void;
 }
 
-function unbind(): void {
-  if (!binding) return;
-  binding.handle.dispose();
-  binding.leftEl.removeEventListener('scroll', onFollow);
-  binding.rightEl.removeEventListener('scroll', onFollow);
-  window.removeEventListener('resize', onFollow);
-  binding = null;
-  runtime.syncHandle = null;
-  state.syncEnabled = false;
-}
+export function createScrollSync(ctx: AppContext): ScrollSync {
+  const { state, runtime, hooks } = ctx;
+  let binding: Binding | null = null;
 
-/** Re-resolves the scroll containers and rebinds sync; panes rebuild their viewport per document. */
-export function rebindScrollSync(): void {
-  unbind();
-  if (!state.leftEditor || !state.rightEditor) return;
-  const leftEl = scrollContainerOf('left');
-  const rightEl = scrollContainerOf('right');
-  if (!leftEl || !rightEl) return;
-  const handle = bindScrollSync(leftEl, rightEl);
-  leftEl.addEventListener('scroll', onFollow, { passive: true });
-  rightEl.addEventListener('scroll', onFollow, { passive: true });
-  window.addEventListener('resize', onFollow);
-  binding = { handle, leftEl, rightEl };
-  runtime.syncHandle = handle;
-  state.syncEnabled = true;
+  const onFollow = (): void => {
+    hooks.scheduleCards();
+  };
+
+  const unbind = (): void => {
+    if (!binding) return;
+    binding.handle.dispose();
+    binding.leftEl.removeEventListener('scroll', onFollow);
+    binding.rightEl.removeEventListener('scroll', onFollow);
+    window.removeEventListener('resize', onFollow);
+    binding = null;
+    runtime.syncHandle = null;
+    state.syncEnabled = false;
+  };
+
+  const scrollContainerOf = (side: Side): HTMLElement | null =>
+    findScrollContainer(runtime.paneEls[side]);
+
+  const rebind = (): void => {
+    unbind();
+    if (!state.leftEditor || !state.rightEditor) return;
+    const leftEl = scrollContainerOf('left');
+    const rightEl = scrollContainerOf('right');
+    if (!leftEl || !rightEl) return;
+    const handle = bindScrollSync(leftEl, rightEl);
+    leftEl.addEventListener('scroll', onFollow, { passive: true });
+    rightEl.addEventListener('scroll', onFollow, { passive: true });
+    window.addEventListener('resize', onFollow);
+    binding = { handle, leftEl, rightEl };
+    runtime.syncHandle = handle;
+    state.syncEnabled = true;
+  };
+
+  return { scrollContainerOf, rebind, dispose: unbind };
 }

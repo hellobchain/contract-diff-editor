@@ -259,7 +259,7 @@ PDF / `.doc`、协同编辑、AI 语义比对、三向对比、外部比对 API�
 **回滚方式**：`master` 分支保持 React 实现不变；`dev-vue3` 验证不通过时直接切换回 `master` 即可。
 ## 十一、去框架化（dev-js 分支）
 
-**状态**：从 `dev-vue3` 派生，已移除 Vue 与官方 Vue 适配器，改用原生 TypeScript 直接驱动 DOM 与 `@docx-editor.dev/core`；`tsc --noEmit`、87 项单测、E2E 54 项、大文档两档 7/7 全部通过。未提交、未推送。
+**状态**：从 `dev-vue3` 派生，已移除 Vue 与官方 Vue 适配器，改用原生 TypeScript 直接驱动 DOM 与 `@docx-editor.dev/core`；`tsc --noEmit`、87 项单测、E2E 54 项、大文档两档 7/7 全部通过。已在 `dev-js` 提交（`8497c1b`），未推送。
 
 | 项目 | 决策与结果 |
 |---|---|
@@ -276,3 +276,19 @@ PDF / `.doc`、协同编辑、AI 语义比对、三向对比、外部比对 API�
 | 已知差异 | 官方适配器自带的弹窗挂载点（超链接/书签/修订标记等）、Ctrl+± 缩放快捷键、剪贴板拒绝提示与拖拽插图未接入，需要时再自行注册；`package-lock.json` 已离线同步（`npm install --package-lock-only --offline`），`node_modules` 中残留的 Vue 包需在有网络环境执行 `npm install`/`npm ci` 后清理 |
 
 **回滚方式**：`dev-vue3` 分支保留完整的 Vue 实现，验证不通过时切回 `dev-vue3` 即可。
+
+## 十二、可嵌入化改造（dev-js 分支）
+
+**状态**：为把应用嵌入宿主前端页面，样式作用域化、状态与 i18n 改为工厂函数、清理无用依赖；`tsc --noEmit`、87 项单测、E2E 54/54、大文档两档 7/7 全部通过。未提交、未推送。
+
+| 项目 | 决策与结果 |
+|---|---|
+| 样式作用域 | `src/styles.css` 全部选择器收敛到 `.app` 下（`html/body/#root`、`body` 页面级规则拆到 `src/page.css`），`skeleton-shimmer` 改名为 `cd-skeleton-shimmer` 避免与宿主撞名，`.app` 高度由 `100vh` 改为 `100%`（由容器决定） |
+| 多实例 | `createI18n(options)`、`createStore(lang)`、`createHooks()`、`createScrollSync(ctx)`、`createActions(ctx, sync)`、`createPaneHost(ctx)`、`createCards(ctx)`、`createShell(ctx, handlers)` 全部改为工厂；`src/app/context.ts` 的 `AppContext` 统一注入 `state`/`runtime`/`i18n`/`hooks`/`subscribe`/`notify`，模块不再引用单例 |
+| 挂载 API | `mountApp(root, { lang?, persistLang? })` 返回 `{ destroy() }`；`destroy()` 依次退订语言与渲染、销毁两侧编辑器、释放 actions/cards/sync 定时器与监听并移除 DOM |
+| 公共入口 | 新增 `src/index.ts`，只导出 `mountApp` 与 `AppOptions`/`AppInstance`/`Lang`，无副作用、不引入样式、依赖图不含测试；`main.ts` 改为从该入口导入，其他项目按 submodule / 拷贝 `src/` / tsconfig paths 三种方式引用，README 记录宿主约束（打包器、`import.meta.env`、容器高度、样式、依赖版本） |
+| 语言持久化 | `persistLang: false` 时不写 `localStorage`（宿主自行管理语言） |
+| 依赖清理 | `package.json` 移除 `pdf-lib`、`yjs`（core 的可选 peer，源码与 core 产物均无引用）；lockfile 离线同步后两者仅以 `optional`/`peer` 形式保留在 `@docx-editor.dev/core` 的 peer 记录中 |
+| 验证 | `tsc --noEmit` 通过；87 项单测通过；开发模式 E2E 54/54、大文档 7/7、200 页级 7/7，无控制台错误 |
+
+**宿主接入要求**：容器需有确定高度并引入 `src/styles.css`（或 `src/page.css` + `src/styles.css`）；单页可同时挂载多个实例，`destroy()` 后可重新挂载。

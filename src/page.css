@@ -1,0 +1,12 @@
+/* Standalone page scaffold. The app itself is scoped under `.app`, so a host project only
+   needs `styles.css` plus a container with a definite height. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #eef1f5;
+}

@@ -365,45 +365,72 @@ const en: Record<I18nKey, string> = {
 
 const DICTS: Record<Lang, Record<I18nKey, string>> = { zh, en };
 
-const listeners = new Set<() => void>();
+export type Translate = (key: I18nKey, params?: Record<string, string | number>) => string;
 
-function readStoredLang(): Lang {
+export interface I18n {
+  t: Translate;
+  getLang(): Lang;
+  setLang(lang: Lang): void;
+  subscribeLang(listener: () => void): () => void;
+}
+
+export interface I18nOptions {
+  /** Overrides the initial language; defaults to the persisted one. */
+  lang?: Lang;
+  /** Pass `null` when the host owns the language and nothing should be persisted. */
+  storageKey?: string | null;
+}
+
+function readStoredLang(storageKey: string | null): Lang {
+  if (!storageKey) return 'zh';
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(storageKey);
     return stored === 'en' ? 'en' : 'zh';
   } catch {
     return 'zh';
   }
 }
 
-let current: Lang = readStoredLang();
+export function createI18n(options: I18nOptions = {}): I18n {
+  const storageKey = options.storageKey === undefined ? STORAGE_KEY : options.storageKey;
+  const listeners = new Set<() => void>();
+  let current: Lang = options.lang ?? readStoredLang(storageKey);
 
-export function getLang(): Lang {
-  return current;
-}
+  const t: Translate = (key, params) => {
+    const template = DICTS[current][key] ?? DICTS.zh[key] ?? key;
+    if (!params) return template;
+    return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+      name in params ? String(params[name]) : match,
+    );
+  };
 
-export function setLang(lang: Lang): void {
-  if (lang === current) return;
-  current = lang;
-  try {
-    localStorage.setItem(STORAGE_KEY, lang);
-  } catch {
-    // Storage can be unavailable (private mode); the session keeps the chosen language.
-  }
-  for (const listener of listeners) listener();
-}
-
-export function subscribeLang(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
+  return {
+    t,
+    getLang: () => current,
+    setLang(lang: Lang): void {
+      if (lang === current) return;
+      current = lang;
+      if (storageKey) {
+        try {
+          localStorage.setItem(storageKey, lang);
+        } catch {
+          // Storage can be unavailable (private mode); the session keeps the chosen language.
+        }
+      }
+      for (const listener of listeners) listener();
+    },
+    subscribeLang(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   };
 }
 
-export function t(key: I18nKey, params?: Record<string, string | number>): string {
-  const template = DICTS[current][key] ?? DICTS.zh[key] ?? key;
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in params ? String(params[name]) : match,
-  );
-}
+const defaultI18n = createI18n();
+
+export const t: Translate = defaultI18n.t;
+export const getLang = defaultI18n.getLang;
+export const setLang = defaultI18n.setLang;
+export const subscribeLang = defaultI18n.subscribeLang;

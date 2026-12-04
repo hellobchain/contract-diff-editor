@@ -6,7 +6,7 @@ import type { Side } from '../diff/locate';
 import { DEFAULT_RULES, type IgnoreRules } from '../diff/normalize';
 import type { ScrollSyncHandle } from '../diff/scrollSync';
 import type { DiffResult } from '../diff/types';
-import { getLang, type Lang } from '../i18n';
+import type { Lang } from '../i18n';
 import { msg, type StatusMessage } from '../i18nMessage';
 
 /** Everything the chrome renders. Mutated in place; call `notify()` after a change. */
@@ -36,57 +36,77 @@ export interface AppState {
   cardOpen: boolean;
 }
 
-export const state: AppState = {
-  lang: getLang(),
-  leftBytes: null,
-  rightBytes: null,
-  leftName: null,
-  rightName: null,
-  leftEditor: null,
-  rightEditor: null,
-  leftReady: false,
-  rightReady: false,
-  editorModuleReady: false,
-  rules: { ...DEFAULT_RULES },
-  companyText: '',
-  diff: null,
-  activeId: null,
-  keptLeft: new Set(),
-  statusMessage: msg('msg.initial'),
-  busy: false,
-  paragraphCounts: { left: 0, right: 0 },
-  syncEnabled: false,
-  includeHeadersFooters: false,
-  activePane: 'left',
-  reviewMeta: { left: null, right: null },
-  cardOpen: false,
-};
-
 /** Bookkeeping that never reaches the DOM directly. */
-export const runtime = {
-  paraIdMaps: { left: new Map<string, string>(), right: new Map<string, string>() } as {
-    left: ParaIdMap;
-    right: ParaIdMap;
-  },
-  formatMaps: { left: null, right: null } as { left: FormatMap | null; right: FormatMap | null },
-  paneEls: { left: null, right: null } as { left: HTMLElement | null; right: HTMLElement | null },
-  paneScroll: { left: 0, right: 0 },
-  syncHandle: null as ScrollSyncHandle | null,
-  debounceTimer: 0,
-  cardFrame: 0,
-  pressedBlockId: null as { side: Side; blockId: string } | null,
-};
-
-const listeners = new Set<() => void>();
-
-export function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+export interface AppRuntime {
+  paraIdMaps: { left: ParaIdMap; right: ParaIdMap };
+  formatMaps: { left: FormatMap | null; right: FormatMap | null };
+  paneEls: { left: HTMLElement | null; right: HTMLElement | null };
+  paneScroll: { left: number; right: number };
+  syncHandle: ScrollSyncHandle | null;
+  debounceTimer: number;
+  cardFrame: number;
+  pressedBlockId: { side: Side; blockId: string } | null;
 }
 
-/** Re-renders the chrome after a state change. */
-export function notify(): void {
-  for (const listener of listeners) listener();
+export interface AppStore {
+  state: AppState;
+  runtime: AppRuntime;
+  subscribe(listener: () => void): () => void;
+  /** Re-renders the chrome after a state change. */
+  notify(): void;
+}
+
+export function createStore(lang: Lang): AppStore {
+  const state: AppState = {
+    lang,
+    leftBytes: null,
+    rightBytes: null,
+    leftName: null,
+    rightName: null,
+    leftEditor: null,
+    rightEditor: null,
+    leftReady: false,
+    rightReady: false,
+    editorModuleReady: false,
+    rules: { ...DEFAULT_RULES },
+    companyText: '',
+    diff: null,
+    activeId: null,
+    keptLeft: new Set(),
+    statusMessage: msg('msg.initial'),
+    busy: false,
+    paragraphCounts: { left: 0, right: 0 },
+    syncEnabled: false,
+    includeHeadersFooters: false,
+    activePane: 'left',
+    reviewMeta: { left: null, right: null },
+    cardOpen: false,
+  };
+
+  const runtime: AppRuntime = {
+    paraIdMaps: { left: new Map(), right: new Map() },
+    formatMaps: { left: null, right: null },
+    paneEls: { left: null, right: null },
+    paneScroll: { left: 0, right: 0 },
+    syncHandle: null,
+    debounceTimer: 0,
+    cardFrame: 0,
+    pressedBlockId: null,
+  };
+
+  const listeners = new Set<() => void>();
+
+  return {
+    state,
+    runtime,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    notify(): void {
+      for (const listener of listeners) listener();
+    },
+  };
 }

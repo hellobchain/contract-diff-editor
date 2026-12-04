@@ -21,12 +21,14 @@ export interface AppHooks {
   closeCards(): void;
 }
 
-export const hooks: AppHooks = {
-  onEditor: () => {},
-  onReady: () => {},
-  onChange: () => {},
-  onPaneLayout: () => {},
-  loadDocument: async () => {},
-  scheduleCards: () => {},
-  closeCards: () => {},
-};
+export function createHooks(): AppHooks {
+  return {
+    onEditor: () => {},
+    onReady: () => {},
+    onChange: () => {},
+    onPaneLayout: () => {},
+    loadDocument: async () => {},
+    scheduleCards: () => {},
+    closeCards: () => {},
+  };
+}

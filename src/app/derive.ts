@@ -2,7 +2,7 @@ import { findInsertAnchor } from '../diff/accept';
 import type { Side } from '../diff/locate';
 import type { ChunkKind, DiffChunk } from '../diff/types';
 import { storyKindOf } from '../docx/body';
-import { t, type I18nKey } from '../i18n';
+import type { I18nKey, Translate } from '../i18n';
 import type { AppState } from './state';
 
 const KIND_KEY: Record<ChunkKind, I18nKey> = {
@@ -11,7 +11,7 @@ const KIND_KEY: Record<ChunkKind, I18nKey> = {
   deleted: 'kind.deleted',
 };
 
-export function snippet(text: string | undefined): string {
+export function snippet(text: string | undefined, t: Translate): string {
   if (!text) return t('detail.empty');
   const flat = text.replace(/\s+/g, ' ').trim();
   if (flat.length === 0) return t('detail.empty');
@@ -36,7 +36,7 @@ export function chunkStoryOf(chunk: DiffChunk): ReturnType<typeof storyKindOf> {
   return storyKindOf(chunk.left?.blockId ?? chunk.right?.blockId ?? '');
 }
 
-export function activeLabel(current: AppState): string | null {
+export function activeLabel(current: AppState, t: Translate): string | null {
   const chunk = activeChunk(current);
   if (!chunk) return null;
   const story = chunkStoryOf(chunk);

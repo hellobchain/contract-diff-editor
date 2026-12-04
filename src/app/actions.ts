@@ -5,17 +5,36 @@ import { findChunkIndexByBlockId, type Side } from '../diff/locate';
 import { buildDiffReport, diffReportFileName } from '../diff/report';
 import { isComparableBlockId } from '../docx/body';
 import { buildParaIdMap } from '../docx/paraIds';
-import { setLang, t, type Lang } from '../i18n';
+import type { Lang } from '../i18n';
 import { msg } from '../i18nMessage';
+import type { AppContext } from './context';
 import { activeChunk, activeIndex, anchorBlockId, chunkStoryOf, snippet } from './derive';
-import { hooks } from './hooks';
 import type { RuleName } from './shell';
-import { notify, runtime, state } from './state';
-import { scrollContainerOf } from './sync';
+import type { ScrollSync } from './sync';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-let highlightToken = 0;
+export interface Actions {
+  applyHighlights(): void;
+  recompute(announceEmpty?: boolean): void;
+  scheduleRecompute(): void;
+  goTo(index: number, origin?: Side | null): void;
+  step(direction: 1 | -1): void;
+  handleAcceptRight(): Promise<void>;
+  handleKeepLeft(): void;
+  handleAcceptAll(): Promise<void>;
+  handleKeepAll(): void;
+  openFile(side: Side, file: File | null): Promise<void>;
+  handleExport(): Promise<void>;
+  handleExportReport(): void;
+  onRuleChange(name: RuleName, checked: boolean): void;
+  onCompanyInput(value: string): void;
+  onLangChange(code: Lang): void;
+  switchPane(side: Side): void;
+  onPanePointerDown(side: Side, event: PointerEvent): void;
+  onPaneClick(side: Side, event: MouseEvent): void;
+  dispose(): void;
+}
 
 function download(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
@@ -26,466 +45,505 @@ function download(blob: Blob, fileName: string): void {
   URL.revokeObjectURL(url);
 }
 
-/** Repaints the diff highlights; the module is loaded lazily to keep it out of the entry chunk. */
-export function applyHighlights(): void {
-  const left = state.leftEditor;
-  const right = state.rightEditor;
-  if (!left || !right) return;
-  const token = ++highlightToken;
-  void import('../diff/highlight')
-    .then(({ applyDiffHighlights, clearDiffHighlights }) => {
-      if (token !== highlightToken) return;
-      try {
-        if (!state.diff) {
-          clearDiffHighlights(left);
-          clearDiffHighlights(right);
-        } else {
-          applyDiffHighlights(left, right, state.diff, state.activeId);
+export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
+  const { state, runtime, hooks, notify } = ctx;
+  const t = ctx.i18n.t;
+  let highlightToken = 0;
+
+  /** Repaints the diff highlights; the module is loaded lazily to keep it out of the entry chunk. */
+  const applyHighlights = (): void => {
+    const left = state.leftEditor;
+    const right = state.rightEditor;
+    if (!left || !right) return;
+    const token = ++highlightToken;
+    void import('../diff/highlight')
+      .then(({ applyDiffHighlights, clearDiffHighlights }) => {
+        if (token !== highlightToken) return;
+        try {
+          if (!state.diff) {
+            clearDiffHighlights(left);
+            clearDiffHighlights(right);
+          } else {
+            applyDiffHighlights(left, right, state.diff, state.activeId);
+          }
+        } catch (error) {
+          state.statusMessage = { text: error instanceof Error ? error.message : String(error) };
+          notify();
         }
-      } catch (error) {
-        state.statusMessage = { text: error instanceof Error ? error.message : String(error) };
-        notify();
-      }
-    })
-    .catch(() => {
-      // Highlighting is best-effort; a failed chunk load leaves the panes usable.
-    });
-}
+      })
+      .catch(() => {
+        // Highlighting is best-effort; a failed chunk load leaves the panes usable.
+      });
+  };
 
-export function recompute(announceEmpty = true): void {
-  const left = state.leftEditor;
-  const right = state.rightEditor;
-  if (!left || !right) {
-    state.diff = null;
-    runtime.paraIdMaps.left = new Map();
-    runtime.paraIdMaps.right = new Map();
-    applyHighlights();
-    notify();
-    return;
-  }
-
-  const includeStory = state.includeHeadersFooters;
-  const leftParas = toParaInfos(
-    left.getParagraphs().filter((para) => isComparableBlockId(para.blockId, includeStory)),
-  );
-  const rightParas = toParaInfos(
-    right.getParagraphs().filter((para) => isComparableBlockId(para.blockId, includeStory)),
-  );
-  state.paragraphCounts.left = leftParas.length;
-  state.paragraphCounts.right = rightParas.length;
-  runtime.paraIdMaps.left = buildParaIdMap(left, leftParas);
-  runtime.paraIdMaps.right = buildParaIdMap(right, rightParas);
-
-  const result = computeScopedDiff(
-    leftParas,
-    rightParas,
-    state.rules,
-    runtime.formatMaps.left && runtime.formatMaps.right
-      ? { left: runtime.formatMaps.left, right: runtime.formatMaps.right }
-      : undefined,
-    includeStory,
-  );
-  state.diff = result;
-
-  const alive = new Set(result.chunks.map((chunk) => chunk.id));
-  const nextKept = new Set([...state.keptLeft].filter((id) => alive.has(id)));
-  if (nextKept.size !== state.keptLeft.size) state.keptLeft = nextKept;
-
-  const currentId = state.activeId;
-  if (!currentId || !result.chunks.some((chunk) => chunk.id === currentId)) {
-    const nextChunk = result.chunks.find((chunk) => !state.keptLeft.has(chunk.id));
-    state.activeId = nextChunk?.id ?? result.chunks[0]?.id ?? null;
-  }
-
-  if (
-    announceEmpty &&
-    result.chunks.length === 0 &&
-    leftParas.length > 0 &&
-    rightParas.length > 0
-  ) {
-    state.statusMessage = msg('msg.noDiff');
-  }
-
-  applyHighlights();
-  notify();
-}
-
-export function scheduleRecompute(): void {
-  if (runtime.debounceTimer) window.clearTimeout(runtime.debounceTimer);
-  runtime.debounceTimer = window.setTimeout(() => {
-    runtime.debounceTimer = 0;
-    recompute(false);
-  }, 350);
-}
-
-function scrollToBlock(side: Side, blockId: string | null): void {
-  if (!blockId) return;
-  const editor = side === 'left' ? state.leftEditor : state.rightEditor;
-  if (!editor) return;
-  const paraId = runtime.paraIdMaps[side].get(blockId) ?? null;
-  if (paraId) {
-    editor.scrollToAnchor({ paraId }, { block: 'start', behavior: 'smooth' });
-  } else {
-    editor.scrollToBlock(blockId, { block: 'start', behavior: 'smooth' });
-  }
-}
-
-export function goTo(index: number, origin: Side | null = null): void {
-  const result = state.diff;
-  if (!result || result.chunks.length === 0) return;
-  const count = result.chunks.length;
-  const target = ((index % count) + count) % count;
-  const chunks = result.chunks;
-  state.activeId = chunks[target].id;
-  state.cardOpen = true;
-  runtime.syncHandle?.disable();
-  if (origin !== 'left') scrollToBlock('left', anchorBlockId(chunks, target, 'left'));
-  if (origin !== 'right') scrollToBlock('right', anchorBlockId(chunks, target, 'right'));
-  applyHighlights();
-  notify();
-  window.setTimeout(() => {
-    runtime.syncHandle?.enable();
-    hooks.scheduleCards();
-  }, 500);
-}
-
-export function step(direction: 1 | -1): void {
-  const result = state.diff;
-  if (!result || result.chunks.length === 0) return;
-  const current = activeIndex(state);
-  const start = current >= 0 ? current : direction > 0 ? -1 : result.chunks.length;
-  for (let offset = 1; offset <= result.chunks.length; offset += 1) {
-    const index =
-      (((start + direction * offset) % result.chunks.length) + result.chunks.length) %
-      result.chunks.length;
-    if (!state.keptLeft.has(result.chunks[index].id)) {
-      goTo(index);
+  const recompute = (announceEmpty = true): void => {
+    const left = state.leftEditor;
+    const right = state.rightEditor;
+    if (!left || !right) {
+      state.diff = null;
+      runtime.paraIdMaps.left = new Map();
+      runtime.paraIdMaps.right = new Map();
+      applyHighlights();
+      notify();
       return;
     }
-  }
-}
 
-/**
- * Structural accepts invalidate the left format index (blockId paths shift). Saving and
- * re-parsing rebuilds it; revisions are stripped first because their wrappers move the
- * OOXML structure paths that format blockIds are derived from.
- */
-async function rebuildLeftFormats(left: DocxEditorInstance): Promise<void> {
-  try {
-    const saved = await left.save();
-    if (state.leftEditor !== left) return;
-    const { stripRevisions } = await import('../docx/review');
-    const cleaned = stripRevisions(saved);
-    if (state.leftEditor !== left) return;
-    const { readParagraphFormats } = await import('../docx/format');
-    runtime.formatMaps.left = readParagraphFormats(cleaned.bytes);
-  } catch {
-    if (state.leftEditor === left) runtime.formatMaps.left = null;
-  }
-}
-
-export async function handleAcceptRight(): Promise<void> {
-  const left = state.leftEditor;
-  const result = state.diff;
-  const chunk = activeChunk(state);
-  const index = activeIndex(state);
-  if (!left || !result || !chunk || index < 0) return;
-  if (chunk.formatChanged && chunk.edits.length === 0) {
-    state.statusMessage = msg('msg.formatOnly');
-    notify();
-    return;
-  }
-  const story = chunkStoryOf(chunk);
-  if (story === 'header' || story === 'footer') {
-    state.statusMessage = msg('msg.storyManual', {
-      scope: msg(story === 'header' ? 'scope.header' : 'scope.footer'),
-    });
-    notify();
-    return;
-  }
-
-  state.busy = true;
-  notify();
-  try {
-    const hadFormats = runtime.formatMaps.left !== null;
-    const outcome = await acceptChunkRight(
-      left,
-      chunk,
-      result.chunks,
-      index,
-      runtime.paraIdMaps.left,
+    const includeStory = state.includeHeadersFooters;
+    const leftParas = toParaInfos(
+      left.getParagraphs().filter((para) => isComparableBlockId(para.blockId, includeStory)),
     );
-    state.statusMessage = outcome.ok
-      ? { text: outcome.message }
-      : msg('msg.acceptFailed', { error: outcome.message });
-    if (outcome.ok) {
-      if (chunk.kind !== 'modified') {
+    const rightParas = toParaInfos(
+      right.getParagraphs().filter((para) => isComparableBlockId(para.blockId, includeStory)),
+    );
+    state.paragraphCounts.left = leftParas.length;
+    state.paragraphCounts.right = rightParas.length;
+    runtime.paraIdMaps.left = buildParaIdMap(left, leftParas);
+    runtime.paraIdMaps.right = buildParaIdMap(right, rightParas);
+
+    const result = computeScopedDiff(
+      leftParas,
+      rightParas,
+      state.rules,
+      runtime.formatMaps.left && runtime.formatMaps.right
+        ? { left: runtime.formatMaps.left, right: runtime.formatMaps.right }
+        : undefined,
+      includeStory,
+    );
+    state.diff = result;
+
+    const alive = new Set(result.chunks.map((chunk) => chunk.id));
+    const nextKept = new Set([...state.keptLeft].filter((id) => alive.has(id)));
+    if (nextKept.size !== state.keptLeft.size) state.keptLeft = nextKept;
+
+    const currentId = state.activeId;
+    if (!currentId || !result.chunks.some((chunk) => chunk.id === currentId)) {
+      const nextChunk = result.chunks.find((chunk) => !state.keptLeft.has(chunk.id));
+      state.activeId = nextChunk?.id ?? result.chunks[0]?.id ?? null;
+    }
+
+    if (
+      announceEmpty &&
+      result.chunks.length === 0 &&
+      leftParas.length > 0 &&
+      rightParas.length > 0
+    ) {
+      state.statusMessage = msg('msg.noDiff');
+    }
+
+    applyHighlights();
+    notify();
+  };
+
+  const scheduleRecompute = (): void => {
+    if (runtime.debounceTimer) window.clearTimeout(runtime.debounceTimer);
+    runtime.debounceTimer = window.setTimeout(() => {
+      runtime.debounceTimer = 0;
+      recompute(false);
+    }, 350);
+  };
+
+  const scrollToBlock = (side: Side, blockId: string | null): void => {
+    if (!blockId) return;
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    if (!editor) return;
+    const paraId = runtime.paraIdMaps[side].get(blockId) ?? null;
+    if (paraId) {
+      editor.scrollToAnchor({ paraId }, { block: 'start', behavior: 'smooth' });
+    } else {
+      editor.scrollToBlock(blockId, { block: 'start', behavior: 'smooth' });
+    }
+  };
+
+  const goTo = (index: number, origin: Side | null = null): void => {
+    const result = state.diff;
+    if (!result || result.chunks.length === 0) return;
+    const count = result.chunks.length;
+    const target = ((index % count) + count) % count;
+    const chunks = result.chunks;
+    state.activeId = chunks[target].id;
+    state.cardOpen = true;
+    runtime.syncHandle?.disable();
+    if (origin !== 'left') scrollToBlock('left', anchorBlockId(chunks, target, 'left'));
+    if (origin !== 'right') scrollToBlock('right', anchorBlockId(chunks, target, 'right'));
+    applyHighlights();
+    notify();
+    window.setTimeout(() => {
+      runtime.syncHandle?.enable();
+      hooks.scheduleCards();
+    }, 500);
+  };
+
+  const step = (direction: 1 | -1): void => {
+    const result = state.diff;
+    if (!result || result.chunks.length === 0) return;
+    const current = activeIndex(state);
+    const start = current >= 0 ? current : direction > 0 ? -1 : result.chunks.length;
+    for (let offset = 1; offset <= result.chunks.length; offset += 1) {
+      const index =
+        (((start + direction * offset) % result.chunks.length) + result.chunks.length) %
+        result.chunks.length;
+      if (!state.keptLeft.has(result.chunks[index].id)) {
+        goTo(index);
+        return;
+      }
+    }
+  };
+
+  /**
+   * Structural accepts invalidate the left format index (blockId paths shift). Saving and
+   * re-parsing rebuilds it; revisions are stripped first because their wrappers move the
+   * OOXML structure paths that format blockIds are derived from.
+   */
+  const rebuildLeftFormats = async (left: DocxEditorInstance): Promise<void> => {
+    try {
+      const saved = await left.save();
+      if (state.leftEditor !== left) return;
+      const { stripRevisions } = await import('../docx/review');
+      const cleaned = stripRevisions(saved);
+      if (state.leftEditor !== left) return;
+      const { readParagraphFormats } = await import('../docx/format');
+      runtime.formatMaps.left = readParagraphFormats(cleaned.bytes);
+    } catch {
+      if (state.leftEditor === left) runtime.formatMaps.left = null;
+    }
+  };
+
+  const handleAcceptRight = async (): Promise<void> => {
+    const left = state.leftEditor;
+    const result = state.diff;
+    const chunk = activeChunk(state);
+    const index = activeIndex(state);
+    if (!left || !result || !chunk || index < 0) return;
+    if (chunk.formatChanged && chunk.edits.length === 0) {
+      state.statusMessage = msg('msg.formatOnly');
+      notify();
+      return;
+    }
+    const story = chunkStoryOf(chunk);
+    if (story === 'header' || story === 'footer') {
+      state.statusMessage = msg('msg.storyManual', {
+        scope: msg(story === 'header' ? 'scope.header' : 'scope.footer'),
+      });
+      notify();
+      return;
+    }
+
+    state.busy = true;
+    notify();
+    try {
+      const hadFormats = runtime.formatMaps.left !== null;
+      const outcome = await acceptChunkRight(
+        left,
+        chunk,
+        result.chunks,
+        index,
+        runtime.paraIdMaps.left,
+      );
+      state.statusMessage = outcome.ok
+        ? { text: outcome.message }
+        : msg('msg.acceptFailed', { error: outcome.message });
+      if (outcome.ok) {
+        if (chunk.kind !== 'modified') {
+          runtime.formatMaps.left = null;
+          if (hadFormats) await rebuildLeftFormats(left);
+        }
+        if (state.keptLeft.has(chunk.id)) {
+          const next = new Set(state.keptLeft);
+          next.delete(chunk.id);
+          state.keptLeft = next;
+        }
+        recompute(false);
+      }
+    } catch (error) {
+      state.statusMessage = msg('msg.acceptFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      state.busy = false;
+      notify();
+    }
+  };
+
+  const handleKeepLeft = (): void => {
+    const chunk = activeChunk(state);
+    if (!chunk) return;
+    const next = new Set(state.keptLeft);
+    next.add(chunk.id);
+    state.keptLeft = next;
+    state.statusMessage = msg('msg.kept', {
+      snippet: snippet(chunk.left?.text ?? chunk.right?.text, t),
+    });
+    step(1);
+    notify();
+  };
+
+  const handleAcceptAll = async (): Promise<void> => {
+    const left = state.leftEditor;
+    const result = state.diff;
+    if (!left || !result || result.chunks.length === 0) return;
+    const bodyChunks = result.chunks.filter((chunk) => chunkStoryOf(chunk) === 'body');
+    const pendingStory = result.chunks.filter(
+      (chunk) => chunkStoryOf(chunk) !== 'body' && !state.keptLeft.has(chunk.id),
+    ).length;
+    if (bodyChunks.length === 0) {
+      state.statusMessage =
+        pendingStory > 0
+          ? msg('accept.batch.storyOnly', { count: pendingStory })
+          : msg('accept.batch.none');
+      notify();
+      return;
+    }
+
+    state.busy = true;
+    notify();
+    try {
+      const hadFormats = runtime.formatMaps.left !== null;
+      const outcome = await acceptAllChunks(
+        left,
+        bodyChunks,
+        runtime.paraIdMaps.left,
+        state.keptLeft,
+      );
+      if (outcome.inserted > 0 || outcome.deleted > 0) {
         runtime.formatMaps.left = null;
         if (hadFormats) await rebuildLeftFormats(left);
       }
-      if (state.keptLeft.has(chunk.id)) {
-        const next = new Set(state.keptLeft);
-        next.delete(chunk.id);
-        state.keptLeft = next;
+      if (outcome.changed) recompute(false);
+      state.statusMessage =
+        pendingStory > 0
+          ? {
+              text: `${outcome.message} ${t('accept.batch.skippedStory', { count: pendingStory })}`,
+            }
+          : { text: outcome.message };
+    } catch (error) {
+      state.statusMessage = msg('msg.batchFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      state.busy = false;
+      notify();
+    }
+  };
+
+  const handleKeepAll = (): void => {
+    const result = state.diff;
+    if (!result || result.chunks.length === 0) return;
+    state.keptLeft = new Set(result.chunks.map((chunk) => chunk.id));
+    state.statusMessage = msg('msg.keptAll', { count: result.chunks.length });
+    notify();
+  };
+
+  const openFile = async (side: Side, file: File | null): Promise<void> => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.docx')) {
+      state.statusMessage = msg('msg.onlyDocx');
+      notify();
+      return;
+    }
+    try {
+      const bytes = await file.arrayBuffer();
+      const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
+        import('../docx/review'),
+        import('../docx/format'),
+      ]);
+      const meta = inspectReview(bytes);
+      const hasRevisions = meta.revisions > 0;
+      const formats = hasRevisions ? null : readParagraphFormats(bytes);
+      if (side === 'left') {
+        state.leftBytes = bytes;
+        state.leftName = file.name;
+        state.leftReady = false;
+        runtime.formatMaps.left = formats;
+        state.reviewMeta.left = meta;
+      } else {
+        state.rightBytes = bytes;
+        state.rightName = file.name;
+        state.rightReady = false;
+        runtime.formatMaps.right = formats;
+        state.reviewMeta.right = meta;
       }
-      recompute(false);
+      state.diff = null;
+      state.activeId = null;
+      state.cardOpen = false;
+      state.keptLeft = new Set();
+      state.statusMessage = msg('msg.loaded', {
+        side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+        name: file.name,
+        note: hasRevisions ? msg('msg.revisionNote') : '',
+      });
+      notify();
+      await hooks.loadDocument(side, bytes);
+    } catch (error) {
+      state.statusMessage = msg('msg.readFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      notify();
     }
-  } catch (error) {
-    state.statusMessage = msg('msg.acceptFailed', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  } finally {
-    state.busy = false;
-    notify();
-  }
-}
+  };
 
-export function handleKeepLeft(): void {
-  const chunk = activeChunk(state);
-  if (!chunk) return;
-  const next = new Set(state.keptLeft);
-  next.add(chunk.id);
-  state.keptLeft = next;
-  state.statusMessage = msg('msg.kept', {
-    snippet: snippet(chunk.left?.text ?? chunk.right?.text),
-  });
-  step(1);
-  notify();
-}
-
-export async function handleAcceptAll(): Promise<void> {
-  const left = state.leftEditor;
-  const result = state.diff;
-  if (!left || !result || result.chunks.length === 0) return;
-  const bodyChunks = result.chunks.filter((chunk) => chunkStoryOf(chunk) === 'body');
-  const pendingStory = result.chunks.filter(
-    (chunk) => chunkStoryOf(chunk) !== 'body' && !state.keptLeft.has(chunk.id),
-  ).length;
-  if (bodyChunks.length === 0) {
-    state.statusMessage =
-      pendingStory > 0
-        ? msg('accept.batch.storyOnly', { count: pendingStory })
-        : msg('accept.batch.none');
-    notify();
-    return;
-  }
-
-  state.busy = true;
-  notify();
-  try {
-    const hadFormats = runtime.formatMaps.left !== null;
-    const outcome = await acceptAllChunks(left, bodyChunks, runtime.paraIdMaps.left, state.keptLeft);
-    if (outcome.inserted > 0 || outcome.deleted > 0) {
-      runtime.formatMaps.left = null;
-      if (hadFormats) await rebuildLeftFormats(left);
+  const handleExport = async (): Promise<void> => {
+    const left = state.leftEditor;
+    if (!left) {
+      state.statusMessage = msg('msg.needLeft');
+      notify();
+      return;
     }
-    if (outcome.changed) recompute(false);
-    state.statusMessage =
-      pendingStory > 0
-        ? {
-            text: `${outcome.message} ${t('accept.batch.skippedStory', { count: pendingStory })}`,
-          }
-        : { text: outcome.message };
-  } catch (error) {
-    state.statusMessage = msg('msg.batchFailed', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  } finally {
-    state.busy = false;
+    state.busy = true;
     notify();
-  }
-}
-
-export function handleKeepAll(): void {
-  const result = state.diff;
-  if (!result || result.chunks.length === 0) return;
-  state.keptLeft = new Set(result.chunks.map((chunk) => chunk.id));
-  state.statusMessage = msg('msg.keptAll', { count: result.chunks.length });
-  notify();
-}
-
-export async function openFile(side: Side, file: File | null): Promise<void> {
-  if (!file) return;
-  if (!file.name.toLowerCase().endsWith('.docx')) {
-    state.statusMessage = msg('msg.onlyDocx');
-    notify();
-    return;
-  }
-  try {
-    const bytes = await file.arrayBuffer();
-    const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
-      import('../docx/review'),
-      import('../docx/format'),
-    ]);
-    const meta = inspectReview(bytes);
-    const hasRevisions = meta.revisions > 0;
-    const formats = hasRevisions ? null : readParagraphFormats(bytes);
-    if (side === 'left') {
-      state.leftBytes = bytes;
-      state.leftName = file.name;
-      state.leftReady = false;
-      runtime.formatMaps.left = formats;
+    try {
+      const saved = await left.save();
+      const { inspectReview, stripRevisions } = await import('../docx/review');
+      const cleaned = stripRevisions(saved);
+      const bytes = cleaned.bytes;
+      download(
+        new Blob([bytes.slice().buffer], { type: DOCX_MIME }),
+        state.leftName
+          ? `${state.leftName.replace(/\.docx$/i, '')}-${t('export.suffix')}.docx`
+          : `${t('export.defaultName')}.docx`,
+      );
+      const meta = inspectReview(bytes);
       state.reviewMeta.left = meta;
-    } else {
-      state.rightBytes = bytes;
-      state.rightName = file.name;
-      state.rightReady = false;
-      runtime.formatMaps.right = formats;
-      state.reviewMeta.right = meta;
+      const notes: string[] = [];
+      notes.push(
+        cleaned.removed > 0
+          ? t('note.revisionsAccepted', { count: cleaned.removed })
+          : t('note.noRevisions'),
+      );
+      if (cleaned.structural > 0) notes.push(t('note.structural', { count: cleaned.structural }));
+      if (cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
+      if (meta.revisions > 0) notes.push(t('note.remaining', { count: meta.revisions }));
+      if (meta.comments > 0) notes.push(t('note.comments', { count: meta.comments }));
+      state.statusMessage = { text: t('msg.exported', { notes: notes.join(t('note.sep')) }) };
+    } catch (error) {
+      state.statusMessage = msg('msg.exportFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      state.busy = false;
+      notify();
     }
-    state.diff = null;
-    state.activeId = null;
-    state.cardOpen = false;
-    state.keptLeft = new Set();
-    state.statusMessage = msg('msg.loaded', {
-      side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
-      name: file.name,
-      note: hasRevisions ? msg('msg.revisionNote') : '',
-    });
-    notify();
-    await hooks.loadDocument(side, bytes);
-  } catch (error) {
-    state.statusMessage = msg('msg.readFailed', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-    notify();
-  }
-}
+  };
 
-export async function handleExport(): Promise<void> {
-  const left = state.leftEditor;
-  if (!left) {
-    state.statusMessage = msg('msg.needLeft');
-    notify();
-    return;
-  }
-  state.busy = true;
-  notify();
-  try {
-    const saved = await left.save();
-    const { inspectReview, stripRevisions } = await import('../docx/review');
-    const cleaned = stripRevisions(saved);
-    const bytes = cleaned.bytes;
+  const handleExportReport = (): void => {
+    const result = state.diff;
+    if (!result || result.chunks.length === 0) {
+      state.statusMessage = msg('msg.reportEmpty');
+      notify();
+      return;
+    }
+    const html = buildDiffReport({
+      result,
+      leftName: state.leftName,
+      rightName: state.rightName,
+      rules: { ...state.rules },
+      kept: state.keptLeft,
+      generatedAt: new Date(),
+    });
     download(
-      new Blob([bytes.slice().buffer], { type: DOCX_MIME }),
-      state.leftName
-        ? `${state.leftName.replace(/\.docx$/i, '')}-${t('export.suffix')}.docx`
-        : `${t('export.defaultName')}.docx`,
+      new Blob([html], { type: 'text/html;charset=utf-8' }),
+      diffReportFileName(state.leftName),
     );
-    const meta = inspectReview(bytes);
-    state.reviewMeta.left = meta;
-    const notes: string[] = [];
-    notes.push(
-      cleaned.removed > 0
-        ? t('note.revisionsAccepted', { count: cleaned.removed })
-        : t('note.noRevisions'),
-    );
-    if (cleaned.structural > 0) notes.push(t('note.structural', { count: cleaned.structural }));
-    if (cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
-    if (meta.revisions > 0) notes.push(t('note.remaining', { count: meta.revisions }));
-    if (meta.comments > 0) notes.push(t('note.comments', { count: meta.comments }));
-    state.statusMessage = { text: t('msg.exported', { notes: notes.join(t('note.sep')) }) };
-  } catch (error) {
-    state.statusMessage = msg('msg.exportFailed', {
-      error: error instanceof Error ? error.message : String(error),
+    state.statusMessage = msg('msg.reportExported');
+    notify();
+  };
+
+  const onRuleChange = (name: RuleName, checked: boolean): void => {
+    if (name === 'headersFooters') {
+      state.includeHeadersFooters = checked;
+    } else {
+      state.rules[name] = checked;
+    }
+    recompute();
+  };
+
+  const onCompanyInput = (value: string): void => {
+    state.companyText = value;
+    state.rules.companyKeywords = value
+      .split(/[,，;；\s]+/)
+      .map((word) => word.trim())
+      .filter(Boolean);
+    recompute();
+  };
+
+  const onLangChange = (code: Lang): void => {
+    ctx.i18n.setLang(code);
+  };
+
+  const switchPane = (side: Side): void => {
+    if (side === state.activePane) return;
+    const current = sync.scrollContainerOf(state.activePane);
+    if (current) runtime.paneScroll[state.activePane] = current.scrollTop;
+    state.activePane = side;
+    notify();
+    window.requestAnimationFrame(() => {
+      const target = sync.scrollContainerOf(side);
+      if (target && runtime.paneScroll[side] > 0) target.scrollTop = runtime.paneScroll[side];
     });
-  } finally {
-    state.busy = false;
-    notify();
-  }
-}
+  };
 
-export function handleExportReport(): void {
-  const result = state.diff;
-  if (!result || result.chunks.length === 0) {
-    state.statusMessage = msg('msg.reportEmpty');
-    notify();
-    return;
-  }
-  const html = buildDiffReport({
-    result,
-    leftName: state.leftName,
-    rightName: state.rightName,
-    rules: { ...state.rules },
-    kept: state.keptLeft,
-    generatedAt: new Date(),
-  });
-  download(
-    new Blob([html], { type: 'text/html;charset=utf-8' }),
-    diffReportFileName(state.leftName),
-  );
-  state.statusMessage = msg('msg.reportExported');
-  notify();
-}
+  /**
+   * The painted layout tags every paragraph element with its `blockId`, so a click can be
+   * resolved from the DOM alone. The pointer position is used instead of `event.target`:
+   * the editor rebuilds its layout on mousedown, which detaches the node that received the
+   * press before the click is dispatched.
+   */
+  const blockIdAtPoint = (side: Side, event: MouseEvent): string | null => {
+    const paneEl = runtime.paneEls[side];
+    if (!paneEl) return null;
+    for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+      if (!paneEl.contains(element)) continue;
+      const blockId = element.getAttribute('data-paragraph-id');
+      if (blockId) return blockId;
+    }
+    return null;
+  };
 
-export function onRuleChange(name: RuleName, checked: boolean): void {
-  if (name === 'headersFooters') {
-    state.includeHeadersFooters = checked;
-  } else {
-    state.rules[name] = checked;
-  }
-  recompute();
-}
+  const onPanePointerDown = (side: Side, event: PointerEvent): void => {
+    const blockId = blockIdAtPoint(side, event);
+    runtime.pressedBlockId = blockId ? { side, blockId } : null;
+  };
 
-export function onCompanyInput(value: string): void {
-  state.companyText = value;
-  state.rules.companyKeywords = value
-    .split(/[,，;；\s]+/)
-    .map((word) => word.trim())
-    .filter(Boolean);
-  recompute();
-}
+  /**
+   * A click inside a pane resolves to the paragraph under the pointer, then to the chunk
+   * that owns it. The clicked side keeps its scroll position; only the other side moves.
+   */
+  const onPaneClick = (side: Side, event: MouseEvent): void => {
+    const pressed = runtime.pressedBlockId;
+    runtime.pressedBlockId = null;
+    const result = state.diff;
+    if (!result) return;
+    const blockId = pressed?.side === side ? pressed.blockId : blockIdAtPoint(side, event);
+    if (!blockId) return;
+    const index = findChunkIndexByBlockId(result.chunks, side, blockId);
+    if (index < 0) return;
+    goTo(index, side);
+  };
 
-export function onLangChange(code: Lang): void {
-  setLang(code);
-}
+  const dispose = (): void => {
+    if (runtime.debounceTimer) window.clearTimeout(runtime.debounceTimer);
+    runtime.debounceTimer = 0;
+    highlightToken += 1;
+  };
 
-export function switchPane(side: Side): void {
-  if (side === state.activePane) return;
-  const current = scrollContainerOf(state.activePane);
-  if (current) runtime.paneScroll[state.activePane] = current.scrollTop;
-  state.activePane = side;
-  notify();
-  window.requestAnimationFrame(() => {
-    const target = scrollContainerOf(side);
-    if (target && runtime.paneScroll[side] > 0) target.scrollTop = runtime.paneScroll[side];
-  });
-}
-
-/**
- * The painted layout tags every paragraph element with its `blockId`, so a click can be
- * resolved from the DOM alone. The pointer position is used instead of `event.target`:
- * the editor rebuilds its layout on mousedown, which detaches the node that received the
- * press before the click is dispatched.
- */
-function blockIdAtPoint(side: Side, event: MouseEvent): string | null {
-  const paneEl = runtime.paneEls[side];
-  if (!paneEl) return null;
-  for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
-    if (!paneEl.contains(element)) continue;
-    const blockId = element.getAttribute('data-paragraph-id');
-    if (blockId) return blockId;
-  }
-  return null;
-}
-
-export function onPanePointerDown(side: Side, event: PointerEvent): void {
-  const blockId = blockIdAtPoint(side, event);
-  runtime.pressedBlockId = blockId ? { side, blockId } : null;
-}
-
-/**
- * A click inside a pane resolves to the paragraph under the pointer, then to the chunk
- * that owns it. The clicked side keeps its scroll position; only the other side moves.
- */
-export function onPaneClick(side: Side, event: MouseEvent): void {
-  const pressed = runtime.pressedBlockId;
-  runtime.pressedBlockId = null;
-  const result = state.diff;
-  if (!result) return;
-  const blockId = pressed?.side === side ? pressed.blockId : blockIdAtPoint(side, event);
-  if (!blockId) return;
-  const index = findChunkIndexByBlockId(result.chunks, side, blockId);
-  if (index < 0) return;
-  goTo(index, side);
+  return {
+    applyHighlights,
+    recompute,
+    scheduleRecompute,
+    goTo,
+    step,
+    handleAcceptRight,
+    handleKeepLeft,
+    handleAcceptAll,
+    handleKeepAll,
+    openFile,
+    handleExport,
+    handleExportReport,
+    onRuleChange,
+    onCompanyInput,
+    onLangChange,
+    switchPane,
+    onPanePointerDown,
+    onPaneClick,
+    dispose,
+  };
 }

@@ -18,9 +18,7 @@
   "dependencies": {
     "@docx-editor.dev/core": "^2.42.1",
     "diff": "^9.0.0",
-    "pdf-lib": "^1.17.1",
-    "string-similarity-js": "^2.1.4",
-    "yjs": "^13.6.33"
+    "string-similarity-js": "^2.1.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
