@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { acceptAllChunks, findInsertAnchor } from './accept.js';
 
-function chunk(kind, leftId?, rightId?) {
+function chunk(kind, leftId, rightId) {
   return {
     id: `${kind}:${leftId ?? ''}:${rightId ?? ''}`,
     kind,

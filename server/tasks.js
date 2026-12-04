@@ -142,7 +142,7 @@ export class TaskQueue {
     this.tail = this.tail.then(() => this.process(taskId)).catch(() => {});
   }
 
-  private async process(taskId) {
+  async process(taskId) {
     const request = await this.store.readRequest(taskId);
     if (!request) return;
     const started = await this.store.updateState(taskId, {

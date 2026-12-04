@@ -25,19 +25,19 @@ export class RecordStore {
     return RECORD_ID.test(id);
   }
 
-  private dirOf(id) {
+  dirOf(id) {
     return path.join(this.root, id);
   }
 
-  private fileOf(id, side, original) {
+  fileOf(id, side, original) {
     return path.join(this.dirOf(id), `${side}${original ? '.original' : ''}.docx`);
   }
 
-  private metaFile(id) {
+  metaFile(id) {
     return path.join(this.dirOf(id), 'meta.json');
   }
 
-  private async readMeta(id) {
+  async readMeta(id) {
     try {
       return JSON.parse(await readFile(this.metaFile(id), 'utf8'));
     } catch {
@@ -69,7 +69,7 @@ export class RecordStore {
     return meta;
   }
 
-  private async writeMeta(meta) {
+  async writeMeta(meta) {
     const temp = `${this.metaFile(meta.id)}.tmp`;
     await writeFile(temp, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
     await rename(temp, this.metaFile(meta.id));

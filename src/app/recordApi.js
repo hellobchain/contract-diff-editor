@@ -14,7 +14,7 @@ export function createRecordApi() {
     if (!response.ok) {
       let message = `HTTP ${response.status}`;
       try {
-        const body = (await response.json()) as { error? };
+        const body = await response.json();
         if (body.error) message = body.error;
       } catch {
         // Keep the status fallback.
@@ -33,10 +33,7 @@ export function createRecordApi() {
   const load = async (id) => {
     const response = await fetch(`/api/records/${id}`);
     if (!response.ok) return null;
-    const data = (await response.json()) as {
-      left;
-      right;
-    };
+    const data = await response.json();
     return {
       left: { name: data.left.name, bytes: base64ToArrayBuffer(data.left.bytes) },
       right: { name: data.right.name, bytes: base64ToArrayBuffer(data.right.bytes) },

@@ -54,7 +54,7 @@ export function createDocApi() {
     if (!response.ok) {
       let message = `HTTP ${response.status}`;
       try {
-        const body = (await response.json()) as { error? };
+        const body = await response.json();
         if (body.error) message = body.error;
       } catch {
         // Keep the status fallback.

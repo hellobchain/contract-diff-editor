@@ -103,7 +103,7 @@ function resolveChildren(
   parent,
   counters,
   direction,
-  onlyId?,
+  onlyId,
 ) {
   for (const child of Array.from(parent.children)) {
     if (!isWordElement(child)) {
@@ -170,7 +170,7 @@ function resolveChildren(
 function resolvePartMarkup(
   xml,
   direction,
-  onlyId?,
+  onlyId,
 ) {
   const counters = { removed: 0, structural: 0 };
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -196,7 +196,7 @@ function resolvePartMarkup(
 function resolveRevisions(
   bytes,
   direction,
-  onlyId?,
+  onlyId,
 ) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   try {

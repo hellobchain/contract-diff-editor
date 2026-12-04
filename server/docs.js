@@ -20,15 +20,15 @@ export class DocStore {
     await mkdir(this.root, { recursive: true });
   }
 
-  private fileOf(side, original) {
+  fileOf(side, original) {
     return path.join(this.root, `${side}${original ? '.original' : ''}.docx`);
   }
 
-  private metaFile() {
+  metaFile() {
     return path.join(this.root, 'meta.json');
   }
 
-  private async readMeta() {
+  async readMeta() {
     try {
       return JSON.parse(await readFile(this.metaFile(), 'utf8'));
     } catch {
@@ -36,7 +36,7 @@ export class DocStore {
     }
   }
 
-  private async writeMeta(meta) {
+  async writeMeta(meta) {
     const temp = `${this.metaFile()}.tmp`;
     await writeFile(temp, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
     await rename(temp, this.metaFile());

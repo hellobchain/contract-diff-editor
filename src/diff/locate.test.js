@@ -3,7 +3,7 @@ import { findChunkIndexByBlockId } from './locate.js';
 
 const para = (blockId, text) => ({ blockId, text, index: 0 });
 
-const chunk = (left?, right?) => ({
+const chunk = (left, right) => ({
   id: `${left?.blockId ?? ''}:${right?.blockId ?? ''}`,
   kind: left && right ? 'modified' : left ? 'deleted' : 'added',
   left,

@@ -447,7 +447,7 @@ export function createActions(ctx, sync) {
 
   const handleExport = async (
     side,
-    options?,
+    options,
   ) => {
     const editor = side === 'left' ? state.leftEditor : state.rightEditor;
     const name = side === 'left' ? state.leftName : state.rightName;

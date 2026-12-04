@@ -7,7 +7,7 @@ import { createScrollSync } from './sync.js';
 
 // The actions module uses window.setTimeout/clearTimeout; provide a minimal global in
 // the node test environment.
-(globalThis as { window? }).window = globalThis;
+globalThis.window = globalThis;
 
 // Mock the server-side document API so saves are captured instead of hitting the network.
 const saveMock = vi.fn();

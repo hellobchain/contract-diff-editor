@@ -50,7 +50,7 @@ function paragraphTextsByBlock(editor) {
 function acceptedRange(
   paragraph,
   range,
-  description?,
+  description,
 ) {
   if (!paragraph || range.length <= 0 || range.start < 0) return [];
   if (range.start + range.length > paragraph.acceptedText.length) return [];
@@ -60,7 +60,7 @@ function acceptedRange(
 
 function fullAcceptedRange(
   paragraph,
-  description?,
+  description,
 ) {
   if (!paragraph) return [];
   return acceptedRange(

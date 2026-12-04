@@ -88,7 +88,7 @@ export function computeDiff(
   leftParagraphs,
   rightParagraphs,
   rules = DEFAULT_RULES,
-  formats?,
+  formats,
 ) {
   const leftSections = buildSections(leftParagraphs);
   const rightSections = buildSections(rightParagraphs);
@@ -262,7 +262,7 @@ export function computeScopedDiff(
   leftParagraphs,
   rightParagraphs,
   rules = DEFAULT_RULES,
-  formats?,
+  formats,
   includeHeadersFooters = false,
 ) {
   const left = leftParagraphs.filter((para) =>

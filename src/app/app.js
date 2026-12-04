@@ -137,7 +137,7 @@ export function mountApp(root, options = {}) {
     panes.render(paneViews.right);
     cards.render(shell.root, closeCards);
     if (debug) {
-      (window as { __cd? }).__cd = {
+      window.__cd = {
         left: ctx.state.leftEditor,
         right: ctx.state.rightEditor,
         paraIds: ctx.runtime.paraIdMaps,

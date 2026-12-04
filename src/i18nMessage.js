@@ -1,4 +1,4 @@
-export function msg(key, params?) {
+export function msg(key, params) {
   return { key, params };
 }
 
