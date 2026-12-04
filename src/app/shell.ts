@@ -11,7 +11,7 @@ export type RuleName = 'whitespace' | 'fullwidth' | 'dates' | 'companyNames' | '
 
 export interface ShellHandlers {
   onFile(side: Side, file: File | null): void;
-  onExport(): void;
+  onExport(side: Side): void;
   onLang(code: Lang): void;
   onStep(direction: 1 | -1): void;
   onAcceptRight(): void;
@@ -78,10 +78,14 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
   });
   const openLeftText = h('span');
   const openRightText = h('span');
-  const exportButton = h('button', {
-    class: 'primary',
-    on: { click: () => handlers.onExport() },
-  });
+
+  const exportButtons = (['left', 'right'] as const).map((side) => ({
+    side,
+    button: h('button', {
+      class: 'primary',
+      on: { click: () => handlers.onExport(side) },
+    }),
+  }));
 
   const langButtons = LANGS.map((code) => ({
     code,
@@ -105,7 +109,7 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
         children: [
           h('label', { class: 'file-button', children: [openLeftText, leftInput] }),
           h('label', { class: 'file-button', children: [openRightText, rightInput] }),
-          exportButton,
+          ...exportButtons.map((entry) => entry.button),
           langGroup,
         ],
       }),
@@ -218,8 +222,11 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
     setText(subtitle, t('app.subtitle'));
     setText(openLeftText, t('file.openLeft'));
     setText(openRightText, t('file.openRight'));
-    setText(exportButton, t('file.exportLeft'));
-    setDisabled(exportButton, !current.leftEditor || current.busy);
+    for (const entry of exportButtons) {
+      const editor = entry.side === 'left' ? current.leftEditor : current.rightEditor;
+      setText(entry.button, t(entry.side === 'left' ? 'file.exportLeft' : 'file.exportRight'));
+      setDisabled(entry.button, current.busy || !editor);
+    }
 
     langGroup.setAttribute('aria-label', t('app.langTitle'));
     for (const entry of langButtons) {

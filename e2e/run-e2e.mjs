@@ -456,6 +456,23 @@ try {
     `${header} ${statSync(exportPath).size}B`,
   );
 
+  const rightDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
+  await page.getByRole('button', { name: '导出右文档' }).click();
+  const rightDownload = await rightDownloadPromise;
+  const rightExportPath = path.join(downloadDir, `right-${rightDownload.suggestedFilename()}`);
+  await rightDownload.saveAs(rightExportPath);
+  const rightHeader = readFileSync(rightExportPath).subarray(0, 2).toString('latin1');
+  const rightMessage = await page.evaluate(
+    () => document.querySelector('.status-message')?.textContent ?? '',
+  );
+  check(
+    '可导出右侧文档',
+    rightHeader === 'PK' &&
+      statSync(rightExportPath).size > 10_000 &&
+      rightMessage.includes('已导出右文档'),
+    `${rightHeader} ${statSync(rightExportPath).size}B ${rightMessage}`,
+  );
+
   // --- header/footer differences stay out of batch accept ---
   await page.getByRole('checkbox', { name: '比较页眉页脚' }).check();
   await page.waitForFunction(() => window.__cd?.diff?.stats.total === 2, null, {

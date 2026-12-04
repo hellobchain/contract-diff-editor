@@ -26,7 +26,7 @@ export interface Actions {
   handleAcceptAll(): Promise<void>;
   handleKeepAll(): void;
   openFile(side: Side, file: File | null): Promise<void>;
-  handleExport(): Promise<void>;
+  handleExport(side: Side): Promise<void>;
   handleExportReport(): void;
   onRuleChange(name: RuleName, checked: boolean): void;
   onCompanyInput(value: string): void;
@@ -384,28 +384,29 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     }
   };
 
-  const handleExport = async (): Promise<void> => {
-    const left = state.leftEditor;
-    if (!left) {
-      state.statusMessage = msg('msg.needLeft');
+  const handleExport = async (side: Side): Promise<void> => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    const name = side === 'left' ? state.leftName : state.rightName;
+    if (!editor) {
+      state.statusMessage = msg(side === 'left' ? 'msg.needLeft' : 'msg.needRight');
       notify();
       return;
     }
     state.busy = true;
     notify();
     try {
-      const saved = await left.save();
+      const saved = await editor.save();
       const { inspectReview, stripRevisions } = await import('../docx/review');
       const cleaned = stripRevisions(saved);
       const bytes = cleaned.bytes;
       download(
         new Blob([bytes.slice().buffer], { type: DOCX_MIME }),
-        state.leftName
-          ? `${state.leftName.replace(/\.docx$/i, '')}-${t('export.suffix')}.docx`
+        name
+          ? `${name.replace(/\.docx$/i, '')}-${t('export.suffix')}.docx`
           : `${t('export.defaultName')}.docx`,
       );
       const meta = inspectReview(bytes);
-      state.reviewMeta.left = meta;
+      state.reviewMeta[side] = meta;
       const notes: string[] = [];
       notes.push(
         cleaned.removed > 0
@@ -416,7 +417,12 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
       if (cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
       if (meta.revisions > 0) notes.push(t('note.remaining', { count: meta.revisions }));
       if (meta.comments > 0) notes.push(t('note.comments', { count: meta.comments }));
-      state.statusMessage = { text: t('msg.exported', { notes: notes.join(t('note.sep')) }) };
+      state.statusMessage = {
+        text: t('msg.exported', {
+          side: t(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+          notes: notes.join(t('note.sep')),
+        }),
+      };
     } catch (error) {
       state.statusMessage = msg('msg.exportFailed', {
         error: error instanceof Error ? error.message : String(error),

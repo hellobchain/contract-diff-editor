@@ -50,8 +50,8 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
     onFile: (side, file) => {
       void actions.openFile(side, file);
     },
-    onExport: () => {
-      void actions.handleExport();
+    onExport: (side) => {
+      void actions.handleExport(side);
     },
     onLang: actions.onLangChange,
     onStep: actions.step,

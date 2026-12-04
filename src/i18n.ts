@@ -12,6 +12,7 @@ const zh = {
   'file.openLeft': '打开旧版（左）',
   'file.openRight': '打开新版（右）',
   'file.exportLeft': '导出左文档',
+  'file.exportRight': '导出右文档',
 
   'kind.modified': '修改',
   'kind.added': '新增',
@@ -90,7 +91,8 @@ const zh = {
   'msg.side.right': '右',
   'msg.revisionNote': '；含修订，按最终稿比对，格式检测已暂停',
   'msg.needLeft': '请先加载左侧文档',
-  'msg.exported': '已导出左文档（{notes}）',
+  'msg.needRight': '请先加载右侧文档',
+  'msg.exported': '已导出{side}文档（{notes}）',
   'msg.exportFailed': '导出失败：{error}',
   'msg.formatOnly': '该处仅存在格式差异，暂不支持自动接受，请在 Word 中手动调整',
   'msg.storyManual': '{scope}差异暂不支持自动接受，请在 Word 中手动调整',
@@ -191,6 +193,7 @@ const en: Record<I18nKey, string> = {
   'file.openLeft': 'Open old (left)',
   'file.openRight': 'Open new (right)',
   'file.exportLeft': 'Export left',
+  'file.exportRight': 'Export right',
 
   'kind.modified': 'Modified',
   'kind.added': 'Added',
@@ -271,7 +274,8 @@ const en: Record<I18nKey, string> = {
   'msg.side.right': 'right',
   'msg.revisionNote': '; tracked changes detected, comparing the final version',
   'msg.needLeft': 'Load the left document first',
-  'msg.exported': 'Exported the left document ({notes})',
+  'msg.needRight': 'Load the right document first',
+  'msg.exported': 'Exported the {side} document ({notes})',
   'msg.exportFailed': 'Export failed: {error}',
   'msg.formatOnly':
     'This difference is format-only; adjust it manually in Word',
