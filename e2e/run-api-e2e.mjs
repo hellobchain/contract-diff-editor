@@ -115,6 +115,7 @@ try {
   mkdirSync(path.join(DIST_DIR, 'assets'), { recursive: true });
   writeFileSync(path.join(DIST_DIR, 'index.html'), '<!doctype html><title>spa</title>');
   writeFileSync(path.join(DIST_DIR, 'assets', 'app-1234abcd.js'), 'console.log(1);');
+  writeFileSync(path.join(DIST_DIR, 'assets', 'app-1234abcd.wasm'), '\0asm');
 
   check('服务启动并响应 /healthz', await waitForHealth(), serverLog.join(''));
   if (!checks.at(-1).ok) throw new Error('server did not start');
@@ -309,6 +310,14 @@ try {
   );
   const missingAsset = await fetch(`${BASE}/assets/missing.js`);
   check('缺失的静态资源返回 404', missingAsset.status === 404, String(missingAsset.status));
+  // A wrong MIME type makes WebAssembly streaming compilation fail, which breaks the
+  // editor's text layout engine.
+  const wasm = await fetch(`${BASE}/assets/app-1234abcd.wasm`);
+  check(
+    'WASM 以 application/wasm 返回',
+    wasm.status === 200 && wasm.headers.get('content-type') === 'application/wasm',
+    `${wasm.status} ${wasm.headers.get('content-type')}`,
+  );
 } catch (error) {
   check('接口端到端流程未抛出异常', false, error instanceof Error ? error.stack ?? error.message : String(error));
 } finally {
