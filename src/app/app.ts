@@ -54,7 +54,7 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
       void actions.handleExport(side);
     },
     onExportRev: (side) => {
-      void actions.handleExport(side, { keepRevisions: true });
+      void actions.handleExport(side, { generateRevisions: true });
     },
     onLang: actions.onLangChange,
     onStep: actions.step,

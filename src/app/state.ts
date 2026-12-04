@@ -15,6 +15,8 @@ export interface AppState {
   lang: Lang;
   leftBytes: ArrayBuffer | null;
   rightBytes: ArrayBuffer | null;
+  /** The bytes as first opened, before any in-session resolution; the diff baseline for export. */
+  originalBytes: { left: ArrayBuffer | null; right: ArrayBuffer | null };
   leftName: string | null;
   rightName: string | null;
   leftEditor: DocxEditorInstance | null;
@@ -71,6 +73,7 @@ export function createStore(lang: Lang): AppStore {
     lang,
     leftBytes: null,
     rightBytes: null,
+    originalBytes: { left: null, right: null },
     leftName: null,
     rightName: null,
     leftEditor: null,

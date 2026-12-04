@@ -27,7 +27,10 @@ export interface Actions {
   handleAcceptAll(): Promise<void>;
   handleKeepAll(): void;
   openFile(side: Side, file: File | null): Promise<void>;
-  handleExport(side: Side, options?: { keepRevisions?: boolean }): Promise<void>;
+  handleExport(
+    side: Side,
+    options?: { keepRevisions?: boolean; generateRevisions?: boolean },
+  ): Promise<void>;
   handleExportReport(): void;
   onRuleChange(name: RuleName, checked: boolean): void;
   onCompanyInput(value: string): void;
@@ -361,12 +364,14 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
       const formats = hasRevisions ? null : readParagraphFormats(bytes);
       if (side === 'left') {
         state.leftBytes = bytes;
+        state.originalBytes.left = bytes;
         state.leftName = file.name;
         state.leftReady = false;
         runtime.formatMaps.left = formats;
         state.reviewMeta.left = meta;
       } else {
         state.rightBytes = bytes;
+        state.originalBytes.right = bytes;
         state.rightName = file.name;
         state.rightReady = false;
         runtime.formatMaps.right = formats;
@@ -393,7 +398,7 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
 
   const handleExport = async (
     side: Side,
-    options?: { keepRevisions?: boolean },
+    options?: { keepRevisions?: boolean; generateRevisions?: boolean },
   ): Promise<void> => {
     const editor = side === 'left' ? state.leftEditor : state.rightEditor;
     const name = side === 'left' ? state.leftName : state.rightName;
@@ -403,40 +408,72 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
       return;
     }
     const keepRevisions = options?.keepRevisions ?? false;
+    const generateRevisions = options?.generateRevisions ?? false;
     state.busy = true;
     notify();
     try {
       const saved = await editor.save();
       const { inspectReview, stripRevisions } = await import('../docx/review');
-      const cleaned = keepRevisions ? null : stripRevisions(saved);
-      const bytes = new Uint8Array(cleaned ? cleaned.bytes : saved);
+      let bytes: Uint8Array;
+      let generated = 0;
+      if (generateRevisions) {
+        const originalBytes = state.originalBytes[side];
+        if (!originalBytes) {
+          state.statusMessage = msg('msg.exportFailed', { error: '缺少原始文档' });
+          notify();
+          return;
+        }
+        const [{ readParagraphs }, { toParaInfos }, { alignParagraphs }, { generateRevisions: gen }] =
+          await Promise.all([
+            import('../docx/paragraphs'),
+            import('../diff/engine'),
+            import('../diff/pairing'),
+            import('../docx/revisions'),
+          ]);
+        const leftParas = toParaInfos(readParagraphs(originalBytes).paragraphs);
+        const rightParas = toParaInfos(editor.getParagraphs());
+        const steps = alignParagraphs(leftParas, rightParas, state.rules);
+        const outcome = gen(saved, originalBytes, steps, { author: t('pane.author') });
+        bytes = new Uint8Array(outcome.bytes);
+        generated = outcome.revisions;
+      } else {
+        const cleaned = keepRevisions ? null : stripRevisions(saved);
+        bytes = new Uint8Array(cleaned ? cleaned.bytes : saved);
+      }
       download(
-        new Blob([bytes], { type: DOCX_MIME }),
+        new Blob([bytes.buffer as ArrayBuffer], { type: DOCX_MIME }),
         name
-          ? `${name.replace(/\.docx$/i, '')}-${t(keepRevisions ? 'export.suffixRev' : 'export.suffix')}.docx`
+          ? `${name.replace(/\.docx$/i, '')}-${t(generateRevisions || keepRevisions ? 'export.suffixRev' : 'export.suffix')}.docx`
           : `${t('export.defaultName')}.docx`,
       );
       const meta = inspectReview(bytes);
       state.reviewMeta[side] = meta;
       const notes: string[] = [];
-      if (keepRevisions) {
+      if (generateRevisions) {
+        notes.push(
+          generated > 0
+            ? t('note.revisionsGenerated', { count: generated })
+            : t('note.noRevisions'),
+        );
+      } else if (keepRevisions) {
         notes.push(
           meta.revisions > 0
             ? t('note.revisionsKept', { count: meta.revisions })
             : t('note.noRevisions'),
         );
       } else {
+        const cleaned = stripRevisions(saved);
         notes.push(
-          cleaned && cleaned.removed > 0
+          cleaned.removed > 0
             ? t('note.revisionsAccepted', { count: cleaned.removed })
             : t('note.noRevisions'),
         );
-        if (cleaned && cleaned.structural > 0) {
+        if (cleaned.structural > 0) {
           notes.push(t('note.structural', { count: cleaned.structural }));
         }
-        if (cleaned && cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
+        if (cleaned.error) notes.push(t('note.cleanFailed', { error: cleaned.error }));
       }
-      if (meta.revisions > 0 && !keepRevisions) {
+      if (meta.revisions > 0 && !keepRevisions && !generateRevisions) {
         notes.push(t('note.remaining', { count: meta.revisions }));
       }
       if (meta.comments > 0) notes.push(t('note.comments', { count: meta.comments }));

@@ -710,6 +710,58 @@ try {
     revXml.includes('<w:ins') || revXml.includes('<w:del'),
   );
 
+  // --- export generates revisions by comparing edited vs original ---
+  await inputs.nth(0).setInputFiles(OLD_DOCX);
+  await page.waitForFunction(
+    () => {
+      const files = Array.from(document.querySelectorAll('.pane-file')).map((el) => el.textContent ?? '');
+      return files.some((name) => name.includes('complex-old')) && window.__cd?.left;
+    },
+    null,
+    { timeout: 90_000 },
+  );
+  await page.waitForTimeout(600);
+  // Edit a paragraph in the left document to create a difference vs the original.
+  const edited = await page.evaluate(() => {
+    const left = window.__cd.left;
+    const paras = left.getParagraphs();
+    const target = paras.find((p) => p.acceptedText.includes('乙方：恒远设备制造有限公司'));
+    if (!target) return false;
+    const result = left.exec({
+      type: 'replaceAcceptedText',
+      match: { blockId: target.blockId, start: 0, length: target.acceptedText.length, expectedText: target.acceptedText },
+      text: '乙方：恒远智能装备有限公司',
+    });
+    return result.ok;
+  });
+  check('编辑左侧文档文本', edited);
+  await page.waitForTimeout(800);
+
+  const genDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
+  await page.getByRole('button', { name: '导出左文档(含修订)' }).click();
+  const genDownload = await genDownloadPromise;
+  const genPath = path.join(downloadDir, 'generated-revisions.docx');
+  await genDownload.saveAs(genPath);
+  await page.waitForTimeout(400);
+  const genArchive = readFileSync(genPath);
+  const genXml = readZipEntry(genArchive, 'word/document.xml').toString('utf8');
+  check(
+    '导出对比生成修订标记',
+    genXml.includes('<w:ins') && genXml.includes('<w:del'),
+  );
+
+  // Restore the left document to revision-new.docx for the following clean-export checks.
+  await inputs.nth(0).setInputFiles(REV_NEW_DOCX);
+  await page.waitForFunction(
+    () => {
+      const files = Array.from(document.querySelectorAll('.pane-file')).map((el) => el.textContent ?? '');
+      return files.some((name) => name.includes('revision-new')) && window.__cd?.left;
+    },
+    null,
+    { timeout: 90_000 },
+  );
+  await page.waitForTimeout(600);
+
   const cleanDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
   await page.getByRole('button', { name: '导出左文档', exact: true }).click();
   const cleanDownload = await cleanDownloadPromise;
