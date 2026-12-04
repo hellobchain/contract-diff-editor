@@ -93,10 +93,12 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
   hooks.onEditor = (side, editor) => {
     if (side === 'left') {
       ctx.state.leftEditor = editor;
-      ctx.state.leftReady = false;
+      // Only a teardown clears readiness. A fresh mount must not, because the editor can
+      // report ready while it mounts, and no later event would restore the flag.
+      if (!editor) ctx.state.leftReady = false;
     } else {
       ctx.state.rightEditor = editor;
-      ctx.state.rightReady = false;
+      if (!editor) ctx.state.rightReady = false;
     }
     actions.recompute();
   };
