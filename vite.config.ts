@@ -1,6 +1,15 @@
 import { defineConfig } from 'vite';
 
+const API_TARGET = process.env.API_TARGET ?? 'http://127.0.0.1:8080';
+
 export default defineConfig({
+  server: {
+    proxy: {
+      // Forward document-store and task API calls to the Node backend so uploaded
+      // documents survive a refresh. The backend is started separately (`npm run server`).
+      '/api': { target: API_TARGET, changeOrigin: true },
+    },
+  },
   build: {
     // docx-editor's core must stay in one chunk: splitting it across chunks breaks
     // module initialization order at runtime. App code and other vendors are split below.

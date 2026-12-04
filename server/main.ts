@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { parseRules, runDiffJob } from './diff';
+import { DocStore, type DocSide } from './docs';
 import { MultipartError, parseMultipart, type MultipartPart } from './multipart';
 import { serveStatic } from './static';
 import { TaskQueue, TaskStore } from './tasks';
@@ -9,6 +10,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const HOST = process.env.APP_HOST ?? process.env.HOST ?? '0.0.0.0';
 const PORT = Number(process.env.APP_PORT ?? process.env.PORT ?? 8080);
 const TASKS_DIR = path.resolve(process.env.TASKS_DIR ?? path.join(ROOT, 'tasks'));
+const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? path.join(ROOT, 'docs'));
 const DIST_DIR = path.resolve(process.env.DIST_DIR ?? path.join(ROOT, 'dist'));
 const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES ?? 64 * 1024 * 1024);
 
@@ -22,6 +24,7 @@ class HttpError extends Error {
 }
 
 const store = new TaskStore(TASKS_DIR);
+const docs = new DocStore(DOCS_DIR);
 const queue = new TaskQueue(store, (taskId, request, documents) =>
   runDiffJob({
     taskId,
@@ -120,12 +123,72 @@ async function createTask(req: IncomingMessage, res: ServerResponse): Promise<vo
   });
 }
 
+function isDocSide(value: string | undefined): value is DocSide {
+  return value === 'left' || value === 'right';
+}
+
+async function handleDocs(
+  req: IncomingMessage,
+  res: ServerResponse,
+  segments: string[],
+): Promise<void> {
+  const [side] = segments;
+  if (!isDocSide(side)) throw new HttpError(404, '未知接口');
+
+  if (req.method === 'GET') {
+    const doc = await docs.load(side);
+    if (!doc) throw new HttpError(404, '该侧文档不存在');
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'Content-Length': doc.bytes.byteLength,
+      'X-Doc-Name': encodeURIComponent(doc.name),
+      'Cache-Control': 'no-store',
+    });
+    res.end(doc.bytes);
+    return;
+  }
+
+  if (req.method === 'DELETE') {
+    await docs.clear(side);
+    res.writeHead(204).end();
+    return;
+  }
+
+  if (req.method !== 'POST') throw new HttpError(405, '仅支持 GET / POST / DELETE');
+
+  const contentType = req.headers['content-type'] ?? '';
+  if (!/multipart\/form-data/i.test(contentType)) {
+    throw new HttpError(415, '仅支持 multipart/form-data');
+  }
+  const body = await readBody(req, MAX_UPLOAD_BYTES);
+  let parts: MultipartPart[];
+  try {
+    parts = parseMultipart(body, contentType);
+  } catch (error) {
+    if (error instanceof MultipartError) throw new HttpError(400, error.message);
+    throw error;
+  }
+  const file = parts.find((part) => part.name === 'file');
+  if (!file?.fileName) throw new HttpError(400, '缺少 file 文件');
+  assertDocx(file.data, 'file');
+  const nameField = parts.find((part) => part.name === 'name');
+  const originalField = parts.find((part) => part.name === 'original');
+  const name = nameField ? nameField.data.toString('utf8') : file.fileName;
+  const originalBytes = originalField && originalField.data.length > 0 ? originalField.data : file.data;
+  await docs.save(side, { name, bytes: file.data, originalBytes });
+  sendJson(res, 200, { side, name });
+}
+
 async function handleApi(
   req: IncomingMessage,
   res: ServerResponse,
   segments: string[],
 ): Promise<void> {
   const [resource, taskId, action] = segments;
+  if (resource === 'docs') {
+    await handleDocs(req, res, segments.slice(1));
+    return;
+  }
   if (resource !== 'tasks') throw new HttpError(404, '未知接口');
 
   if (!taskId) {
@@ -201,12 +264,14 @@ const server = createServer((req, res) => {
 });
 
 await store.init();
+await docs.init();
 const recovered = await store.recoverInterrupted();
 
 server.listen(PORT, HOST, () => {
   console.log(`[server] 监听 http://${HOST}:${PORT}`);
   console.log(`[server] 静态目录 ${DIST_DIR}`);
   console.log(`[server] 任务目录 ${TASKS_DIR}`);
+  console.log(`[server] 文档目录 ${DOCS_DIR}`);
   if (recovered > 0) console.log(`[server] 已将 ${recovered} 个中断任务标记为失败`);
 });
 

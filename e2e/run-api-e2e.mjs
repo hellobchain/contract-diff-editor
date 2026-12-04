@@ -10,6 +10,7 @@ const PORT = Number(process.env.API_E2E_PORT ?? 8791);
 const BASE = `http://127.0.0.1:${PORT}`;
 const WORK_DIR = mkdtempSync(path.join(tmpdir(), 'cd-api-'));
 const TASKS_DIR = path.join(WORK_DIR, 'tasks');
+const DOCS_DIR = path.join(WORK_DIR, 'docs');
 const DIST_DIR = path.join(WORK_DIR, 'dist');
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const SAMPLE = (name) => path.join(ROOT, 'samples', name);
@@ -28,6 +29,7 @@ const server = spawn(process.execPath, ['--import', './server/ts-resolve.mjs', '
     APP_HOST: '127.0.0.1',
     APP_PORT: String(PORT),
     TASKS_DIR,
+    DOCS_DIR,
     DIST_DIR,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -291,6 +293,32 @@ try {
   check('删除已完成任务返回 204', removed.status === 204, String(removed.status));
   const afterDelete = await fetch(`${BASE}/api/tasks/${pending.taskId}`);
   check('删除后查询返回 404', afterDelete.status === 404, String(afterDelete.status));
+
+  // --- document store (refresh persistence) ---
+  const docForm = new FormData();
+  docForm.append('file', filePart(SAMPLE('complex-old.docx')), 'complex-old.docx');
+  docForm.append('name', 'complex-old.docx');
+  docForm.append('original', filePart(SAMPLE('complex-old.docx')));
+  const docSave = await fetch(`${BASE}/api/docs/left`, { method: 'POST', body: docForm });
+  check('上传文档返回 200', docSave.status === 200, String(docSave.status));
+
+  const docGet = await fetch(`${BASE}/api/docs/left`);
+  const docBytes = new Uint8Array(await docGet.arrayBuffer());
+  check(
+    '获取文档返回 DOCX 字节与文件名',
+    docGet.status === 200 &&
+      docGet.headers.get('x-doc-name') === 'complex-old.docx' &&
+      docBytes.length === statSync(SAMPLE('complex-old.docx')).size,
+    `${docGet.status} ${docGet.headers.get('x-doc-name')} ${docBytes.length}B`,
+  );
+
+  const docMissing = await fetch(`${BASE}/api/docs/right`);
+  check('未上传的一侧返回 404', docMissing.status === 404, String(docMissing.status));
+
+  const docDelete = await fetch(`${BASE}/api/docs/left`, { method: 'DELETE' });
+  check('清除文档返回 204', docDelete.status === 204, String(docDelete.status));
+  const docAfterDelete = await fetch(`${BASE}/api/docs/left`);
+  check('清除后获取返回 404', docAfterDelete.status === 404, String(docAfterDelete.status));
 
   // --- static hosting ---
   const index = await fetch(`${BASE}/`);

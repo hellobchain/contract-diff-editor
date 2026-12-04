@@ -156,6 +156,45 @@ export function mountApp(root: HTMLElement, options: AppOptions = {}): AppInstan
   root.replaceChildren(shell.root);
   ctx.notify();
 
+  // Restore previously uploaded documents from the server store so a refresh keeps them.
+  const restoreDocuments = async (): Promise<void> => {
+    const { createDocApi } = await import('./docApi');
+    const docApi = createDocApi();
+    const restoreSide = async (side: Side): Promise<void> => {
+      const doc = await docApi.load(side);
+      if (!doc) return;
+      const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
+        import('../docx/review'),
+        import('../docx/format'),
+      ]);
+      const meta = inspectReview(doc.bytes);
+      const hasRevisions = meta.revisions > 0;
+      const formats = hasRevisions ? null : readParagraphFormats(doc.bytes);
+      if (side === 'left') {
+        ctx.state.leftBytes = doc.bytes;
+        ctx.state.originalBytes.left = doc.originalBytes;
+        ctx.state.leftName = doc.name;
+        ctx.runtime.formatMaps.left = formats;
+        ctx.state.reviewMeta.left = meta;
+      } else {
+        ctx.state.rightBytes = doc.bytes;
+        ctx.state.originalBytes.right = doc.originalBytes;
+        ctx.state.rightName = doc.name;
+        ctx.runtime.formatMaps.right = formats;
+        ctx.state.reviewMeta.right = meta;
+      }
+      ctx.state.diff = null;
+      ctx.state.activeId = null;
+      ctx.state.cardOpen = false;
+      ctx.state.keptLeft = new Set();
+      ctx.notify();
+      await ctx.hooks.loadDocument(side, doc.bytes);
+    };
+    await Promise.all([restoreSide('left'), restoreSide('right')]);
+    actions.recompute();
+  };
+  void restoreDocuments();
+
   return {
     destroy(): void {
       unsubscribeLang();

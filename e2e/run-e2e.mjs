@@ -77,7 +77,19 @@ try {
   const page = await browser.newPage({ viewport: { width: 1700, height: 1000 } });
   const consoleErrors = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
+    if (message.type() !== 'error') return;
+    // "Failed to load resource" is the browser's duplicate of an HTTP error that the
+    // response handler below already accounts for (and filters for /api/docs).
+    if (message.text().includes('Failed to load resource')) return;
+    consoleErrors.push(message.text());
+  });
+  page.on('response', (response) => {
+    // A 404 for /api/docs is the expected "no stored document yet" path of the
+    // cross-refresh persistence feature, not a code error. Ignore it.
+    if (response.status() === 404 && /\/api\/docs\//.test(response.url())) return;
+    if (response.status() >= 400) {
+      consoleErrors.push(`HTTP ${response.status()} ${response.url()}`);
+    }
   });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
 

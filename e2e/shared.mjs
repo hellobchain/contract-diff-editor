@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,6 +39,28 @@ export async function ensureDevServer() {
   if (!existsSync(viteBin)) {
     throw new Error('未安装依赖：请先运行 npm install');
   }
+  // Start the Node backend first so the Vite proxy can forward /api to it. The backend
+  // serves the document store that keeps uploaded docs across a refresh.
+  const backendPort = Number(process.env.API_TARGET?.match(/:(\d+)/)?.[1] ?? 8080);
+  const backend = spawn(
+    process.execPath,
+    ['--import', './server/ts-resolve.mjs', 'server/main.ts'],
+    {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        APP_HOST: '127.0.0.1',
+        APP_PORT: String(backendPort),
+        DOCS_DIR: mkdtempSync(path.join(tmpdir(), 'cd-e2e-docs-')),
+      },
+      stdio: 'ignore',
+    },
+  );
+  const backendDeadline = Date.now() + 30_000;
+  while (Date.now() < backendDeadline) {
+    if (await reachable(`http://127.0.0.1:${backendPort}/healthz`)) break;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
   const child = spawn(
     process.execPath,
     [viteBin, '--host', '127.0.0.1', '--port', '5173'],
@@ -45,9 +68,17 @@ export async function ensureDevServer() {
   );
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    if (await reachable(APP_URL)) return child;
+    if (await reachable(APP_URL)) {
+      return {
+        kill() {
+          child.kill();
+          backend.kill();
+        },
+      };
+    }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   child.kill();
+  backend.kill();
   throw new Error('开发服务器启动超时');
 }

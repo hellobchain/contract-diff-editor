@@ -10,6 +10,7 @@ import type { RevisionEntry } from '../docx/review';
 import type { Lang } from '../i18n';
 import { msg } from '../i18nMessage';
 import type { AppContext } from './context';
+import { createDocApi } from './docApi';
 import { activeChunk, activeIndex, anchorBlockId, chunkStoryOf, snippet } from './derive';
 import type { RuleName } from './shell';
 import type { ScrollSync } from './sync';
@@ -59,6 +60,7 @@ function download(blob: Blob, fileName: string): void {
 export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
   const { state, runtime, hooks, notify } = ctx;
   const t = ctx.i18n.t;
+  const docApi = createDocApi();
   let highlightToken = 0;
 
   /** Repaints the diff highlights; the module is loaded lazily to keep it out of the entry chunk. */
@@ -387,6 +389,7 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
         note: hasRevisions ? msg('msg.revisionNote') : '',
       });
       notify();
+      void docApi.save(side, { name: file.name, bytes, originalBytes: bytes });
       await hooks.loadDocument(side, bytes);
     } catch (error) {
       state.statusMessage = msg('msg.readFailed', {
@@ -568,6 +571,11 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     state.cardOpen = false;
     state.keptLeft = new Set();
     notify();
+    const name = side === 'left' ? state.leftName : state.rightName;
+    const originalBytes = state.originalBytes[side];
+    if (name && originalBytes) {
+      void docApi.save(side, { name, bytes, originalBytes });
+    }
     await hooks.loadDocument(side, bytes);
   };
 
