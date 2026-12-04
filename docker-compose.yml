@@ -13,8 +13,10 @@ services:
       APP_HOST: 0.0.0.0
       APP_PORT: "80"
       TASKS_DIR: /app/tasks
+      DOCS_DIR: /app/docs
     volumes:
       - ./tasks:/app/tasks
+      - ./docs:/app/docs
     restart: unless-stopped
     healthcheck:
       test:

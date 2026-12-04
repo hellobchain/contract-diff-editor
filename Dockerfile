@@ -16,6 +16,7 @@ ENV NODE_ENV=production
 ENV APP_HOST=0.0.0.0
 ENV APP_PORT=80
 ENV TASKS_DIR=/app/tasks
+ENV DOCS_DIR=/app/docs
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
@@ -25,7 +26,7 @@ COPY src ./src
 COPY server ./server
 COPY --from=build /app/dist ./dist
 
-RUN mkdir -p /app/tasks
+RUN mkdir -p /app/tasks /app/docs
 
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

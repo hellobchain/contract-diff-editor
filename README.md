@@ -22,6 +22,7 @@
 - **接受/拒绝修订**：每个窗格提供修订导航（上一处/下一处、当前计数）与“接受当前修订 / 拒绝当前修订 / 接受全部修订 / 拒绝全部修订”。接受保留插入、丢弃删除；拒绝丢弃插入、保留删除。在 OOXML 层自研实现，不依赖商业 Pro 包。
 - **干净导出**：导出前在 OOXML 层接受文本与格式修订（保留插入、丢弃删除、移除格式变更记录），批注原样保留；未触碰的部件保持原样（页眉、页脚、图片等）。
 - **含修订导出**：除干净导出外，另提供“导出左文档(含修订)/导出右文档(含修订)”按钮，导出时保留全部修订标记与批注，供在 Word 中继续审阅。
+- **刷新保留文档**：上传的左右文档保存到服务端磁盘（`DOCS_DIR`），刷新页面后自动恢复，无需重新上传；开发时由 Vite 把 `/api` 代理到后端，容器部署时挂载 `./docs` 卷持久化。
 
 ## 技术栈
 
@@ -138,7 +139,7 @@ scripts\docker-run.bat       # 或 ./scripts/docker-run.sh
 
 - 环境变量：`IMAGE`（镜像名）、`APP_PORT`（宿主端口，默认 8080）、`CONTAINER_NAME`（容器名，默认 `contract-diff-editor`）。
 - `docker-run` 会先检查镜像是否存在；同名容器已存在时会提示先 `docker rm -f <CONTAINER_NAME>`，不会覆盖运行中的容器。
-- 任务目录挂载到宿主机 `./tasks`（容器内 `/app/tasks`），删除容器不会丢任务。
+- 任务目录挂载到宿主机 `./tasks`（容器内 `/app/tasks`），文档目录挂载到宿主机 `./docs`（容器内 `/app/docs`），删除容器不会丢任务与已上传文档。
 - 健康检查：`curl http://localhost:8080/healthz` 返回 `{"status":"ok"}`。
 
 #### Docker Compose
@@ -150,7 +151,7 @@ scripts\compose-down.bat     # 或 ./scripts/compose-down.sh
 
 - 需要 Docker Compose v2（`docker compose` 子命令）。
 - 端口通过 `APP_PORT` 配置（默认 8080）：`APP_PORT=9090 ./scripts/compose-up.sh`；Windows 用 `set APP_PORT=9090 && scripts\compose-up.bat`。
-- `compose-up` 会先重建镜像并以 `-d` 后台启动，`compose-down` 停止并移除容器与网络；任务目录以 `./tasks:/app/tasks` 绑定挂载。
+- `compose-up` 会先重建镜像并以 `-d` 后台启动，`compose-down` 停止并移除容器与网络；任务目录以 `./tasks:/app/tasks`、文档目录以 `./docs:/app/docs` 绑定挂载。
 
 ## 比对接口（HTTP API）
 
@@ -161,7 +162,7 @@ npm run build          # 产出 dist/
 npm run server         # 默认 http://0.0.0.0:8080
 ```
 
-环境变量：`APP_HOST`（默认 `0.0.0.0`）、`APP_PORT`（默认 `8080`）、`TASKS_DIR`（默认 `./tasks`）、`DIST_DIR`（默认 `./dist`）、`MAX_UPLOAD_BYTES`（默认 67108864）。要求 Node ≥ 22.18（服务端直接运行 TypeScript 源码，无需构建）。
+环境变量：`APP_HOST`（默认 `0.0.0.0`）、`APP_PORT`（默认 `8080`）、`TASKS_DIR`（默认 `./tasks`）、`DOCS_DIR`（默认 `./docs`）、`DIST_DIR`（默认 `./dist`）、`MAX_UPLOAD_BYTES`（默认 67108864）。要求 Node ≥ 22.18（服务端直接运行 TypeScript 源码，无需构建）。
 
 ### 端点
 
@@ -171,6 +172,9 @@ npm run server         # 默认 http://0.0.0.0:8080
 | `GET /api/tasks/:id` | 任务状态：`{ taskId, status, createdAt, startedAt?, finishedAt?, error? }`，`status` 为 `queued` / `running` / `succeeded` / `failed` |
 | `GET /api/tasks/:id/result` | 差异结果（JSON）；任务未成功时返回 `409` |
 | `DELETE /api/tasks/:id` | 删除任务目录；排队或执行中返回 `409`，成功返回 `204` |
+| `GET /api/docs/:side` | 获取某侧已保存文档（`.docx` 字节流，文件名在 `X-Doc-Name` 头）；不存在返回 `404` |
+| `POST /api/docs/:side` | 保存某侧文档，`multipart/form-data`：`file`（必填，`.docx`）、`name`（可选）、`original`（可选，导出修订基线）。返回 `200`：`{ side, name }` |
+| `DELETE /api/docs/:side` | 清除某侧文档，成功返回 `204` |
 | `GET /healthz` | 健康检查：`{ "status": "ok" }` |
 
 `rules` 字段与界面一致：`{ whitespace, fullwidth, dates, companyNames, companyKeywords[] }`，缺省取界面默认值（`whitespace`、`fullwidth` 为 `true`，其余为 `false`）。
@@ -296,6 +300,7 @@ server/
   main.ts              # 单进程 http 服务：/api 路由 + dist/ 静态托管
   diff.ts              # 无头比对作业与结果结构
   tasks.ts             # 任务目录读写与串行队列
+  docs.ts              # 文档持久化存储（刷新后保留各侧文档）
   multipart.ts         # multipart/form-data 解析
   static.ts            # 静态资源与 SPA 回退
   ts-resolve.mjs       # 注册解析钩子，让 Node 直接运行无扩展名导入的 TS 源码
@@ -306,7 +311,7 @@ e2e/run-api-e2e.mjs    # 比对接口端到端
 samples/               # 复杂合同、修订/批注、大文档样例与生成脚本
 scripts/               # Windows / Linux 构建、运行、Docker 脚本
 Dockerfile             # 多阶段构建：Node 构建 + Node 运行时托管静态与接口
-docker-compose.yml     # 单服务 Compose 部署（任务目录绑定挂载）
+docker-compose.yml     # 单服务 Compose 部署（任务与文档目录绑定挂载）
 ```
 
 ## 嵌入到宿主前端项目

@@ -20,5 +20,5 @@ if docker container inspect "$NAME" >/dev/null 2>&1; then
   exit 1
 fi
 
-docker run -d --name "$NAME" -p "${PORT}:80" -v "$(pwd)/tasks:/app/tasks" --restart unless-stopped "$IMAGE" >/dev/null
+docker run -d --name "$NAME" -p "${PORT}:80" -v "$(pwd)/tasks:/app/tasks" -v "$(pwd)/docs:/app/docs" --restart unless-stopped "$IMAGE" >/dev/null
 echo "Service started: http://localhost:${PORT}"
