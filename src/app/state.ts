@@ -29,6 +29,8 @@ export interface AppState {
   trackChanges: { left: boolean; right: boolean };
   /** Whether the panes follow each other's scrolling. */
   syncScroll: boolean;
+  /** Whether edits are auto-saved after a debounce. */
+  autosaveEnabled: boolean;
   editorModuleReady: boolean;
   rules: IgnoreRules;
   companyText: string;
@@ -86,6 +88,7 @@ export function createStore(lang: Lang): AppStore {
     editMode: { left: true, right: true },
     trackChanges: { left: true, right: true },
     syncScroll: true,
+    autosaveEnabled: true,
     editorModuleReady: false,
     rules: { ...DEFAULT_RULES },
     companyText: '',

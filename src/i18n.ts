@@ -55,6 +55,9 @@ const zh = {
   'action.syncScrollOn': '同步滚动：开',
   'action.syncScrollOff': '同步滚动：关',
   'action.syncScrollTitle': '切换左右窗格的同步滚动',
+  'action.autosaveOn': '自动保存：开',
+  'action.autosaveOff': '自动保存：关',
+  'action.autosaveTitle': '切换编辑后的自动保存',
 
   'rules.whitespace': '忽略空白',
   'rules.fullwidth': '忽略全半角',
@@ -275,6 +278,9 @@ const en: Record<I18nKey, string> = {
   'action.syncScrollOn': 'Sync scroll: on',
   'action.syncScrollOff': 'Sync scroll: off',
   'action.syncScrollTitle': 'Toggle synchronized scrolling between panes',
+  'action.autosaveOn': 'Autosave: on',
+  'action.autosaveOff': 'Autosave: off',
+  'action.autosaveTitle': 'Toggle autosave after edits',
 
   'rules.whitespace': 'Ignore whitespace',
   'rules.fullwidth': 'Ignore full/half width',
