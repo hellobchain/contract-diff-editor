@@ -21,9 +21,9 @@
 
 ## 技术栈
 
-- Vue 3（Composition API + `<script setup>`）+ TypeScript + Vite
-- [`@docx-editor.dev/vue` / `@docx-editor.dev/core`](https://www.docx-editor.dev/) v2：DOCX 解析、渲染、编辑、保存
-- 类型检查使用 `vue-tsc`；因 `vue-tsc` 尚未支持 TypeScript 7，本分支固定 TypeScript 5.9
+- 原生 TypeScript（无前端框架）+ Vite
+- [`@docx-editor.dev/core`](https://www.docx-editor.dev/) v2：DOCX 解析、渲染、编辑、保存（直接调用 `createDocxEditor` / `attach`，不再使用官方 Vue 适配器）
+- 类型检查使用 `tsc --noEmit`
 - 自研 diff 引擎（`src/diff/`）：条款切分、节/段配对、词级 diff、忽略规则、接受/拒绝编排
 - 格式读取（`src/docx/format.ts`）：通过 `@docx-editor.dev/core/store` 的
   `openHeadlessDocument` 解析 OOXML，按 `blockId` 结构路径读取段落与 run 直接格式
@@ -37,9 +37,8 @@
 | --- | --- | --- |
 | Node.js | 20.19+（推荐 22 LTS） | Vite 8 的运行基线；构建脚本与 Dockerfile 均按 Node 22 构建 |
 | npm | 10+（随 Node 20/22 自带） | 构建脚本使用 `npm ci` 严格按 lockfile 安装 |
-| TypeScript | ~5.9.3（已固定） | vue-tsc 尚不支持 TypeScript 7，请勿手动升级 |
-| Vue | 3.5.x | 配合官方 `@docx-editor.dev/vue` 适配器 |
-| @docx-editor.dev/core / vue | 2.42.x，且两者版本保持一致 | 版本不一致可能导致文档模型不兼容 |
+| TypeScript | ~5.9.3（已固定） | `tsc --noEmit` 负责类型检查 |
+| @docx-editor.dev/core | 2.42.x | 直接使用 core 实例 API（`createDocxEditor` / `attach` / `destroy`） |
 | Vite | 8.4.x | 构建配置依赖其 Rolldown `codeSplitting` 分组 |
 | Chrome / Chromium | 近两年稳定版 | 仅 E2E 需要，可通过 `CHROME_PATH` 指定 |
 | Docker / Compose | Docker 20.10+，Compose v2 | 可选，仅容器化部署需要 |
@@ -160,13 +159,21 @@ scripts\compose-down.bat     # 或 ./scripts/compose-down.sh
 
 ```
 src/
-  main.ts              # Vue 应用入口
-  App.vue              # 双屏编排、导航、接受/保留、导出（懒加载编辑器）
+  main.ts              # 入口：挂载应用外壳
   i18n.ts              # 中英词典、插值与语言持久化
-  i18nVue.ts           # useLang：订阅语言切换
-  components/
-    PaneEditor.vue     # 懒加载的编辑器窗格（含导入编辑器样式）
-    EditorBridge.vue   # useDocxEditor → instance 事件桥
+  i18nMessage.ts       # 状态消息描述符（切换语言时按新语言重渲染）
+  app/
+    app.ts             # 装配外壳与窗格、订阅状态、暴露调试钩子
+    shell.ts           # 顶栏/工具栏/详情栏/状态栏 DOM 与 render()
+    pane.ts            # 单侧窗格 DOM 与编辑器生命周期（动态 import 编辑器）
+    editor.ts          # createDocxEditor 封装：attach、就绪判定、销毁、语言切换
+    actions.ts         # 打开/导出/比对/导航/接受/保留/点击联动
+    state.ts           # 可变状态 + runtime 簿记 + subscribe/notify
+    derive.ts          # 纯派生：当前差异、标签、滚动锚点
+    cards.ts           # 差异卡片：定位、分段、渲染
+    sync.ts            # 滚动同步绑定与卡片跟随
+    dom.ts             # 最小 DOM 工具（h / setText / setClass / replaceChildren）
+    hooks.ts           # 模块间回调，避免循环依赖
   diff/
     clause.ts          # 条款标题识别与分节
     pairing.ts         # 节/段落对齐（含表格结构相似度）
@@ -208,7 +215,7 @@ deploy/nginx.conf      # SPA 回退、gzip、静态资源长缓存
 - 大文档对齐先按条款切节、节内做 DP（上限 40000 单元），超出后退化为贪婪对齐，仅在缺少条款标题的超长节出现；`large`（约 880 段落）加载 + 比对约 3.8 秒、`huge`（约 5160 段落）约 7 秒（开发模式实测，预算分别为 120 秒 / 240 秒），差异统计与样例改动精确一致。
 - 条款标题识别只认「第X条/章/节 + 标题」；标题号后紧跟子项编号（如「第4条第7款」「第4条（一）」「第4条 1、」）或含句子标点、超长的段落按正文处理并归入所属条款节内比对。
 - 表格单元格按「部件 + 行/列/段坐标」配对，忽略会随前文增删而偏移的表索引，因此短数值仍能识别为修改；同一文档中坐标相同的两张表可能因此相互配对（由相邻段落的顺序约束降低误配）。
-- 首屏只加载 Vue 运行时、diff 引擎与 i18n（约 127 KB JS，gzip 约 48 KB）；`docx-editor` 核心（约 5.9 MB，gzip 约 1.8 MB）与编辑器样式在首屏渲染后才异步载入，因此打开页面会先看到编辑器占位提示。该核心因内部模块初始化顺序要求保持单 chunk，不能进一步拆分。
+- 首屏只加载应用外壳、diff 引擎与 i18n（约 127 KB JS，gzip 约 48 KB）；`docx-editor` 核心（约 5.9 MB，gzip 约 1.8 MB）与编辑器样式在首次载入文档时才异步载入。该核心因内部模块初始化顺序要求保持单 chunk，不能进一步拆分。
 - 切换语言会触发重新比对；状态提示保存在消息描述符中，切换后按新语言重新渲染，不回退为初始提示。
 - 窄屏下一次只显示一侧窗格；差异导航与接受/保留操作作用于当前可见窗格。
 - 差异卡片按段落位置就近停靠（优先段落下方，空间不足时放到上方），随滚动与窗口尺寸实时跟随；点 × 或点击无差异段落不会误触发。点击判定取指针下的段落，因此拖选文本也会触发联动。

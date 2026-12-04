@@ -1,5 +1,5 @@
-import { createApp } from 'vue';
 import './styles.css';
-import App from './App.vue';
+import { mountApp } from './app/app';
 
-createApp(App).mount('#root');
+const root = document.getElementById('root');
+if (root) mountApp(root);

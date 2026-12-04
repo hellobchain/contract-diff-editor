@@ -257,3 +257,22 @@ PDF / `.doc`、协同编辑、AI 语义比对、三向对比、外部比对 API�
 | 已知差异 | 调试钩子 `__cd` 仅在 DEV 或 `VITE_E2E=1` 构建开启；React 依赖与 `@docx-editor.dev/react` 已移除 |
 
 **回滚方式**：`master` 分支保持 React 实现不变；`dev-vue3` 验证不通过时直接切换回 `master` 即可。
+## 十一、去框架化（dev-js 分支）
+
+**状态**：从 `dev-vue3` 派生，已移除 Vue 与官方 Vue 适配器，改用原生 TypeScript 直接驱动 DOM 与 `@docx-editor.dev/core`；`tsc --noEmit`、87 项单测、E2E 54 项、大文档两档 7/7 全部通过。未提交、未推送。
+
+| 项目 | 决策与结果 |
+|---|---|
+| 依赖 | 移除 `vue`、`@vitejs/plugin-vue`、`@docx-editor.dev/vue`、`vue-tsc`；只保留 `@docx-editor.dev/core` |
+| 状态管理 | `src/app/state.ts`：`state`（渲染用可变状态）+ `runtime`（不参与渲染的簿记）+ `subscribe/notify`；每次变更显式 `notify()` 触发重渲染 |
+| 渲染 | `src/app/shell.ts`、`pane.ts`、`cards.ts` 各自持有 DOM 节点，`render()` 只在值变化时写 DOM（`setText`/`setClass`/`setDisabled`/`replaceChildren`），文本一律走 `textContent` |
+| 编辑器挂载 | `src/app/editor.ts` 封装 `createDocxEditor({ document, mode:'edit', zoomMode:'auto', locale, author })` + `attach()`；就绪判定沿用适配器做法（`snapshot().isOpening` 为假立即就绪，否则等一次 `change`）；换文档时 `detach()` + `destroy()` 后重建 |
+| 视口 DOM | core 通过 `.docx-editor__scroll-container` 查找滚动容器，因此窗格自行渲染滚动容器（`docx-editor docx-editor-one-surface docx-editor-one-surface__viewport docx-editor__scroll-container`）与挂载点（`.docx-content-mount > .docx-paginated-surface`） |
+| 懒加载 | `pane.ts` 内 `import('./editor')` 保持 core 与编辑器样式在异步 chunk，`scripts/check-bundle-budget.mjs` 的预算约束不变 |
+| 模块解耦 | `src/app/hooks.ts` 保存跨模块回调（编辑器就绪/变更/窗格布局/载入文档），避免 `actions` ↔ `pane` 循环依赖 |
+| 类型检查 | `npm run typecheck` / `build` 改为 `tsc --noEmit`；`vite.config.ts` 去掉 `vue()` 插件与 `vue-vendor` 分组 |
+| 验证 | `tsc --noEmit` 通过；87 项单测通过；开发模式 E2E 54/54、大文档 7/7、200 页级 7/7，无控制台错误 |
+| 部署 | 脚本、Dockerfile、nginx 配置与框架无关，无需改动；`.dockerignore` 移除 `scripts`（既有缺陷：`npm run build` 需要 `scripts/check-bundle-budget.mjs`，此前镜像构建会在这一步失败）；CI 触发分支加入 `dev-js` |
+| 已知差异 | 官方适配器自带的弹窗挂载点（超链接/书签/修订标记等）、Ctrl+± 缩放快捷键、剪贴板拒绝提示与拖拽插图未接入，需要时再自行注册；`package-lock.json` 已离线同步（`npm install --package-lock-only --offline`），`node_modules` 中残留的 Vue 包需在有网络环境执行 `npm install`/`npm ci` 后清理 |
+
+**回滚方式**：`dev-vue3` 分支保留完整的 Vue 实现，验证不通过时切回 `dev-vue3` 即可。

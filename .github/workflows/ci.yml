@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, main, dev-vue3]
+    branches: [master, main, dev-vue3, dev-js]
   pull_request:
 
 jobs:

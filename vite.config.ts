@@ -1,8 +1,6 @@
 import { defineConfig } from 'vite';
-import vue from '@vitejs/plugin-vue';
 
 export default defineConfig({
-  plugins: [vue()],
   build: {
     // docx-editor's core must stay in one chunk: splitting it across chunks breaks
     // module initialization order at runtime. App code and other vendors are split below.
@@ -22,11 +20,6 @@ export default defineConfig({
               name: 'docx-editor',
               test: /node_modules[\\/]@docx-editor\.dev[\\/]/,
               priority: 30,
-            },
-            {
-              name: 'vue-vendor',
-              test: /node_modules[\\/](vue|@vue)[\\/]/,
-              priority: 40,
             },
             {
               name: 'diff-engine',

@@ -6,7 +6,6 @@ dist
 .qoder-office-docx-locks
 e2e
 samples
-scripts
 plan.md
 README.md
 Dockerfile
