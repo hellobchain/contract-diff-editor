@@ -292,3 +292,26 @@ PDF / `.doc`、协同编辑、AI 语义比对、三向对比、外部比对 API�
 | 验证 | `tsc --noEmit` 通过；87 项单测通过；开发模式 E2E 54/54、大文档 7/7、200 页级 7/7，无控制台错误 |
 
 **宿主接入要求**：容器需有确定高度并引入 `src/styles.css`（或 `src/page.css` + `src/styles.css`）；单页可同时挂载多个实例，`destroy()` 后可重新挂载。
+
+## 十三、相似度与服务端比对接口（dev-js 分支）
+
+**状态**：工具栏新增字符级相似度；新增单进程 Node 服务托管 `dist/` 与比对接口（提交任务 → 轮询结果）。`tsc --noEmit`、98 项单测、浏览器 E2E 54/54、大文档两档 7/7、接口 E2E 29/29 全部通过。未提交、未推送。
+
+| 项目 | 决策与结果 |
+|---|---|
+| 相似度口径 | 字符级：`ratio = 1 − (左侧变更字符 + 右侧变更字符) / (左侧总字符 + 右侧总字符)`，钳制到 `[0,1]`，两侧都为空时为 1；只统计保留下来（未被忽略规则过滤）的变更区间，因此仅格式差异与已抵消的移动段落不拉低比例 |
+| 相似度落点 | `src/diff/similarity.ts`（`computeSimilarity` / `formatSimilarity`）；`state.similarity` 参与工具栏 chip 与差异报告摘要 |
+| 服务形态 | 单进程：Node 原生 `http` 同时托管 `dist/` 静态产物（SPA 回退、哈希资源长缓存）与 `/api`；不使用 nginx |
+| 直接运行 TS | `server/ts-resolve.mjs` 通过 `module.register` 注册解析钩子，为无扩展名的相对导入补 `.ts`，因此服务端复用 `src/` 源码而无需构建；要求 Node ≥ 22.18 |
+| 无头读取段落 | `src/docx/paragraphs.ts` 用 `openHeadlessDocument` 读取正文/页眉/页脚段落，blockId 与 `format.ts` 对齐；修订容器按最终稿处理（保留 `ins`/`moveTo`，丢弃 `del`/`moveFrom` 与 `delText`），与浏览器 `acceptedText` 口径一致 |
+| 修订策略对齐 | 任一侧含修订时 `formatDetectionPaused=true`，跳过格式比对（修订包装会移动格式 blockId 的结构路径），与浏览器一致 |
+| 任务存储 | `TASKS_DIR`（默认 `./tasks`）下每个任务一个目录：`request.json`、`left.docx`、`right.docx`、`status.json`、`result.json`；写入走临时文件 + rename |
+| 队列 | 串行 FIFO，一次只跑一个任务；启动时把遗留的 `queued`/`running` 任务标记为 `failed`（服务重启导致中断） |
+| 接口 | `POST /api/tasks`（multipart：`left`、`right`、可选 `rules` JSON、可选 `includeHeadersFooters`）、`GET /api/tasks/:id`、`GET /api/tasks/:id/result`、`DELETE /api/tasks/:id`、`GET /healthz` |
+| 结果结构 | `taskId`/`generatedAt`/`rules`/`includeHeadersFooters`/`formatDetectionPaused`、`left`/`right`（文件名、参与比对段落数、修订数、批注数）、`similarity`、`stats`、`chunks[]`（`id`/`kind`/`scope`/`left`/`right`/`leftRanges`/`rightRanges`/`leftSensitive`/`rightSensitive`/`edits`/`sensitiveOnly`/`formatChanged`/`formatSummary`） |
+| 错误码 | 400（缺文件/非 DOCX/rules 非 JSON）、404（未知任务或接口）、405（方法不符）、409（结果未就绪、删除排队或执行中的任务）、413（超过 `MAX_UPLOAD_BYTES`，默认 64 MiB）、415（非 multipart） |
+| 安全 | 任务号必须是 UUID 才解析目录，路径穿越（`..`、编码 `%2F`）一律 404；无鉴权，仅面向内网调用方 |
+| 部署 | Dockerfile 运行时改为 `node:22-bookworm-slim`（拷贝 `src/`、`server/`、`dist/` 与生产依赖），`deploy/nginx.conf` 随之移除；Compose 与 `docker-run` 挂载 `./tasks:/app/tasks`；`scripts/run.sh` 与 `scripts/run.bat` 新增 `serve` 模式 |
+| 验证 | `tsc --noEmit` 通过；98 项单测；浏览器 E2E 54/54、大文档 7/7、200 页级 7/7；接口 E2E 29/29，且服务端统计与浏览器完全一致（complex 8/2/2/1、large 81/4/5、revision 4/0/0 且格式 0） |
+
+**接口边界**：结果只读，不提供接受/保留与导出（这些依赖浏览器内编辑器实例）；前端保持浏览器内比对，不调用该接口。

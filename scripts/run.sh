@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Local runner: no argument starts the dev server; "preview" serves dist/.
+# Local runner: no argument starts the dev server; "preview" serves dist/ with Vite;
+# "serve" starts the single-process static + API server.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -21,8 +22,16 @@ if [ "$MODE" = "preview" ]; then
   exec npm run preview -- --host "$HOST" --port "$PORT"
 fi
 
+if [ "$MODE" = "serve" ]; then
+  [ -d dist ] || { echo "[ERROR] dist/ not found. Run scripts/build.sh first."; exit 1; }
+  export APP_HOST="$HOST"
+  export APP_PORT="${APP_PORT:-8080}"
+  echo "Static + API server: http://${HOST}:${APP_PORT}"
+  exec npm run server
+fi
+
 if [ "$MODE" != "dev" ]; then
-  echo "Usage: scripts/run.sh [dev|preview]"
+  echo "Usage: scripts/run.sh [dev|preview|serve]"
   exit 1
 fi
 

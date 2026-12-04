@@ -35,6 +35,7 @@ const zh = {
   'stats.total': '合计 {count}',
   'stats.groups': '分组 {count}',
   'stats.kept': '已保留左版 {count}',
+  'stats.similarity': '相似度 {value}',
 
   'nav.prev': '上一处',
   'nav.next': '下一处',
@@ -213,6 +214,7 @@ const en: Record<I18nKey, string> = {
   'stats.total': 'Total {count}',
   'stats.groups': 'Groups {count}',
   'stats.kept': 'Kept left {count}',
+  'stats.similarity': 'Similarity {value}',
 
   'nav.prev': 'Previous',
   'nav.next': 'Next',

@@ -7,13 +7,16 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/check-bundle-budget.mjs",
     "preview": "vite preview",
+    "server": "node --import ./server/ts-resolve.mjs server/main.ts",
+    "start": "node --import ./server/ts-resolve.mjs server/main.ts",
     "typecheck": "tsc --noEmit",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "node e2e/run-e2e.mjs",
     "e2e:large": "node e2e/run-large-e2e.mjs",
-    "e2e:huge": "node e2e/run-large-e2e.mjs huge"
+    "e2e:huge": "node e2e/run-large-e2e.mjs huge",
+    "e2e:api": "node e2e/run-api-e2e.mjs"
   },
   "dependencies": {
     "@docx-editor.dev/core": "^2.42.1",

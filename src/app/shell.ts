@@ -1,4 +1,5 @@
 import type { Side } from '../diff/locate';
+import { formatSimilarity } from '../diff/similarity';
 import { LANGS, type Lang } from '../i18n';
 import { renderMessage } from '../i18nMessage';
 import type { AppContext } from './context';
@@ -119,6 +120,7 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
     total: h('span', { class: 'chip' }),
     groups: h('span', { class: 'chip chip--muted' }),
     kept: h('span', { class: 'chip chip--kept' }),
+    similarity: h('span', { class: 'chip chip--similarity' }),
   };
 
   const prevButton = h('button', { on: { click: () => handlers.onStep(-1) } });
@@ -237,6 +239,11 @@ export function createShell(ctx: AppContext, handlers: ShellHandlers): Shell {
     setText(chips.groups, t('stats.groups', { count: stats?.groups ?? 0 }));
     setText(chips.kept, t('stats.kept', { count: current.keptLeft.size }));
     chips.kept.hidden = current.keptLeft.size === 0;
+    setText(
+      chips.similarity,
+      t('stats.similarity', { value: formatSimilarity(current.similarity?.ratio ?? 1) }),
+    );
+    chips.similarity.hidden = current.similarity === null;
 
     const hasChunks = Boolean(current.diff && current.diff.chunks.length > 0);
     const chunk = activeChunk(current);

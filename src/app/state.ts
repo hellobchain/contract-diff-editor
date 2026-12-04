@@ -5,6 +5,7 @@ import type { ReviewMeta } from '../docx/review';
 import type { Side } from '../diff/locate';
 import { DEFAULT_RULES, type IgnoreRules } from '../diff/normalize';
 import type { ScrollSyncHandle } from '../diff/scrollSync';
+import type { Similarity } from '../diff/similarity';
 import type { DiffResult } from '../diff/types';
 import type { Lang } from '../i18n';
 import { msg, type StatusMessage } from '../i18nMessage';
@@ -24,6 +25,7 @@ export interface AppState {
   rules: IgnoreRules;
   companyText: string;
   diff: DiffResult | null;
+  similarity: Similarity | null;
   activeId: string | null;
   keptLeft: Set<string>;
   statusMessage: StatusMessage;
@@ -71,6 +73,7 @@ export function createStore(lang: Lang): AppStore {
     rules: { ...DEFAULT_RULES },
     companyText: '',
     diff: null,
+    similarity: null,
     activeId: null,
     keptLeft: new Set(),
     statusMessage: msg('msg.initial'),

@@ -21,7 +21,7 @@ if not errorlevel 1 (
   exit /b 1
 )
 
-docker run -d --name "%CONTAINER_NAME%" -p %APP_PORT%:80 --restart unless-stopped "%IMAGE%" >nul
+docker run -d --name "%CONTAINER_NAME%" -p %APP_PORT%:80 -v "%CD%\tasks:/app/tasks" --restart unless-stopped "%IMAGE%" >nul
 if errorlevel 1 exit /b 1
 
 echo Service started: http://localhost:%APP_PORT%

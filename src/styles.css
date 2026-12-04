@@ -199,6 +199,13 @@
   color: #4338ca;
 }
 
+.app .chip--similarity {
+  background: #ecfeff;
+  border-color: #a5f3fc;
+  color: #0e7490;
+  font-weight: 600;
+}
+
 .app .nav-group,
 .app .action-group {
   display: flex;

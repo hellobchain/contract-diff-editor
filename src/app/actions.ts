@@ -3,6 +3,7 @@ import { acceptAllChunks, acceptChunkRight } from '../diff/accept';
 import { computeScopedDiff, toParaInfos } from '../diff/engine';
 import { findChunkIndexByBlockId, type Side } from '../diff/locate';
 import { buildDiffReport, diffReportFileName } from '../diff/report';
+import { computeSimilarity } from '../diff/similarity';
 import { isComparableBlockId } from '../docx/body';
 import { buildParaIdMap } from '../docx/paraIds';
 import type { Lang } from '../i18n';
@@ -81,6 +82,7 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     const right = state.rightEditor;
     if (!left || !right) {
       state.diff = null;
+      state.similarity = null;
       runtime.paraIdMaps.left = new Map();
       runtime.paraIdMaps.right = new Map();
       applyHighlights();
@@ -110,6 +112,7 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
       includeStory,
     );
     state.diff = result;
+    state.similarity = computeSimilarity(result.chunks, leftParas, rightParas);
 
     const alive = new Set(result.chunks.map((chunk) => chunk.id));
     const nextKept = new Set([...state.keptLeft].filter((id) => alive.has(id)));
@@ -433,6 +436,7 @@ export function createActions(ctx: AppContext, sync: ScrollSync): Actions {
     }
     const html = buildDiffReport({
       result,
+      similarity: state.similarity,
       leftName: state.leftName,
       rightName: state.rightName,
       rules: { ...state.rules },

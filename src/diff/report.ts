@@ -1,9 +1,11 @@
 import { getLang, t, type I18nKey } from '../i18n';
 import type { IgnoreRules } from './normalize';
+import { formatSimilarity, type Similarity } from './similarity';
 import type { ChunkKind, DiffChunk, DiffResult } from './types';
 
 export interface DiffReportInput {
   result: DiffResult;
+  similarity?: Similarity | null;
   leftName: string | null;
   rightName: string | null;
   rules: IgnoreRules;
@@ -50,7 +52,7 @@ function ruleValue(enabled: boolean): string {
 }
 
 export function buildDiffReport(input: DiffReportInput): string {
-  const { result, leftName, rightName, rules, kept, generatedAt } = input;
+  const { result, similarity, leftName, rightName, rules, kept, generatedAt } = input;
   const lang = getLang();
   const locale = lang === 'zh' ? 'zh-CN' : 'en-US';
   const stats = result.stats;
@@ -79,6 +81,9 @@ export function buildDiffReport(input: DiffReportInput): string {
     t('stats.formatted', { count: stats.formatted }),
     t('stats.total', { count: stats.total }),
     t('stats.groups', { count: stats.groups }),
+    ...(similarity
+      ? [t('stats.similarity', { value: formatSimilarity(similarity.ratio) })]
+      : []),
   ]
     .map((item) => `<span>${escapeHtml(item)}</span>`)
     .join('');

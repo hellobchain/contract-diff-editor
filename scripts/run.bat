@@ -1,5 +1,6 @@
 @echo off
-rem Local runner: no argument starts the dev server; "preview" serves dist\.
+rem Local runner: no argument starts the dev server; "preview" serves dist\ with Vite;
+rem "serve" starts the single-process static + API server.
 setlocal
 cd /d "%~dp0.."
 
@@ -14,6 +15,7 @@ if not exist node_modules (
 )
 
 if /i "%~1"=="preview" goto preview
+if /i "%~1"=="serve" goto serve
 if /i "%~1"=="dev" goto dev
 if not "%~1"=="" goto usage
 
@@ -34,6 +36,16 @@ echo Preview server: http://%APP_HOST%:%APP_PORT%
 call npm run preview -- --host %APP_HOST% --port %APP_PORT%
 exit /b %errorlevel%
 
+:serve
+if not exist dist (
+  echo [ERROR] dist\ not found. Run scripts\build.bat first.
+  exit /b 1
+)
+if "%APP_PORT%"=="" set APP_PORT=8080
+echo Static + API server: http://%APP_HOST%:%APP_PORT%
+call npm run server
+exit /b %errorlevel%
+
 :usage
-echo Usage: scripts\run.bat [dev^|preview]
+echo Usage: scripts\run.bat [dev^|preview^|serve]
 exit /b 1
