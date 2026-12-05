@@ -45,11 +45,7 @@ function pairThreshold(sim) {
   return sim >= 0.2;
 }
 
-function alignGreedy(
-  left,
-  right,
-  rules,
-) {
+function alignGreedy(left, right, rules) {
   const steps = [];
   let i = 0;
   let j = 0;
@@ -101,11 +97,7 @@ function alignGreedy(
   return steps;
 }
 
-export function alignParagraphs(
-  left,
-  right,
-  rules,
-) {
+export function alignParagraphs(left, right, rules) {
   const n = left.length;
   const m = right.length;
   if (n === 0) return right.map((para) => ({ type: 'right', right: para }));
@@ -173,11 +165,7 @@ function sectionSimilarity(a, b, rules) {
   return textSimilarity(at, bt, rules);
 }
 
-function alignSections(
-  left,
-  right,
-  rules,
-) {
+function alignSections(left, right, rules) {
   const n = left.length;
   const m = right.length;
   if (n === 0) return right.map((section) => ({ type: 'right', right: section }));
@@ -228,11 +216,7 @@ function alignSections(
   return steps.reverse();
 }
 
-export function pairSections(
-  left,
-  right,
-  rules,
-) {
+export function pairSections(left, right, rules) {
   const rightByKey = new Map();
   const keyOccurrence = new Map();
   for (const section of right) {

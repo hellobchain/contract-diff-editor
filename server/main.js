@@ -64,9 +64,7 @@ function applyCors(req, res) {
   if (CORS_ORIGINS.length === 0) return false;
 
   const origin = req.headers.origin;
-  const allowed = CORS_ORIGINS.some(
-    (candidate) => candidate === '*' || candidate === origin,
-  );
+  const allowed = CORS_ORIGINS.some((candidate) => candidate === '*' || candidate === origin);
   if (!allowed) return false;
 
   const allowOrigin = CORS_ORIGINS.includes('*') ? '*' : origin;
@@ -198,11 +196,7 @@ async function handleConvert(req, res) {
   res.end(converted);
 }
 
-async function handleRecords(
-  req,
-  res,
-  segments,
-) {
+async function handleRecords(req, res, segments) {
   const [recordId] = segments;
 
   if (!recordId) {
@@ -278,7 +272,8 @@ async function handleRecords(
     const nameField = parts.find((part) => part.name === 'name');
     const originalField = parts.find((part) => part.name === 'original');
     const name = nameField ? nameField.data.toString('utf8') : file.fileName;
-    const originalBytes = originalField && originalField.data.length > 0 ? originalField.data : null;
+    const originalBytes =
+      originalField && originalField.data.length > 0 ? originalField.data : null;
     const similarityField = parts.find((part) => part.name === 'similarity');
     const statsField = parts.find((part) => part.name === 'stats');
     let similarity;
@@ -326,11 +321,7 @@ async function handleRecords(
   throw new HttpError(405, '仅支持 GET 或 DELETE');
 }
 
-async function handleApi(
-  req,
-  res,
-  segments,
-) {
+async function handleApi(req, res, segments) {
   const [resource, taskId, action] = segments;
   if (resource === 'convert-docx') {
     await handleConvert(req, res);
@@ -408,11 +399,12 @@ const server = createServer((req, res) => {
       res.end();
       return;
     }
-    const status = error instanceof HttpError
-      ? error.status
-      : error instanceof ConvertError
+    const status =
+      error instanceof HttpError
         ? error.status
-        : 500;
+        : error instanceof ConvertError
+          ? error.status
+          : 500;
     const message = error instanceof Error ? error.message : String(error);
     if (status >= 500) console.error('[api] 未处理的错误', error);
     sendJson(res, status, { error: message });

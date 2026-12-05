@@ -45,10 +45,7 @@ export function activeLabel(current, t) {
   );
 }
 
-export function nearestRightBlockId(
-  chunks,
-  index,
-) {
+export function nearestRightBlockId(chunks, index) {
   for (let i = index; i >= 0; i -= 1) {
     if (chunks[i].right) return chunks[i].right.blockId;
   }
@@ -59,11 +56,7 @@ export function nearestRightBlockId(
 }
 
 /** The paragraph a side should scroll to for a chunk; added chunks use the insert anchor. */
-export function anchorBlockId(
-  chunks,
-  index,
-  side,
-) {
+export function anchorBlockId(chunks, index, side) {
   const chunk = chunks[index];
   if (side === 'left') {
     if (chunk.left) return chunk.left.blockId;

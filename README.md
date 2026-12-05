@@ -39,15 +39,15 @@
 
 ## 环境要求
 
-| 工具 | 版本要求 | 说明 |
-| --- | --- | --- |
-| Node.js | 20.19+（推荐 22 LTS） | Vite 8 的运行基线；构建脚本与 Dockerfile 均按 Node 22 构建；服务端直接运行 JavaScript 源码 |
-| npm | 10+（随 Node 20/22 自带） | 构建脚本使用 `npm ci` 严格按 lockfile 安装 |
-| @docx-editor.dev/core | 2.42.x | 直接使用 core 实例 API（`createDocxEditor` / `attach` / `destroy`） |
-| Vite | 8.4.x | 构建配置依赖其 Rolldown `codeSplitting` 分组 |
-| Chrome / Chromium | 近两年稳定版 | 仅 E2E 需要，可通过 `CHROME_PATH` 指定 |
-| Docker / Compose | Docker 20.10+，Compose v2 | 可选，仅容器化部署需要 |
-| Python | 3.8+，含 `python-docx`、`Pillow` | 可选，仅重新生成 `samples/` 样例需要 |
+| 工具                  | 版本要求                         | 说明                                                                                       |
+| --------------------- | -------------------------------- | ------------------------------------------------------------------------------------------ |
+| Node.js               | 20.19+（推荐 22 LTS）            | Vite 8 的运行基线；构建脚本与 Dockerfile 均按 Node 22 构建；服务端直接运行 JavaScript 源码 |
+| npm                   | 10+（随 Node 20/22 自带）        | 构建脚本使用 `npm ci` 严格按 lockfile 安装                                                 |
+| @docx-editor.dev/core | 2.42.x                           | 直接使用 core 实例 API（`createDocxEditor` / `attach` / `destroy`）                        |
+| Vite                  | 8.4.x                            | 构建配置依赖其 Rolldown `codeSplitting` 分组                                               |
+| Chrome / Chromium     | 近两年稳定版                     | 仅 E2E 需要，可通过 `CHROME_PATH` 指定                                                     |
+| Docker / Compose      | Docker 20.10+，Compose v2        | 可选，仅容器化部署需要                                                                     |
+| Python                | 3.8+，含 `python-docx`、`Pillow` | 可选，仅重新生成 `samples/` 样例需要                                                       |
 
 ## 快速开始
 
@@ -62,18 +62,18 @@ npm run dev
 
 ## 脚本
 
-| 命令 | 说明 |
-| --- | --- |
-| `npm run dev` | 启动开发服务器 |
-| `npm run build` | 生产构建 + 首屏体积预算检查 |
-| `npm run preview` | 用 Vite 预览 `dist/` |
-| `npm run server` / `npm run start` | 单进程托管 `dist/` 静态产物 + 比对接口（默认 `0.0.0.0:8080`） |
-| `npm run check:bundle` | 检查 `dist/` 首屏静态闭包预算（入口 + `modulepreload` 合计 ≤ 160 KiB / gzip ≤ 64 KiB，且 `docx-editor` 必须保持动态加载） |
-| `npm test` | Vitest 单元测试 |
-| `npm run e2e` | 浏览器 E2E（自动复用或启动 dev server） |
-| `npm run e2e:large` | 大文档压测 E2E（约 880 段落 + 表格） |
-| `npm run e2e:huge` | 200 页级压测 E2E（约 5160 段落 + 表格） |
-| `npm run e2e:api` | 比对接口端到端（自动启动并关闭临时服务） |
+| 命令                               | 说明                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                      | 启动开发服务器                                                                                                            |
+| `npm run build`                    | 生产构建 + 首屏体积预算检查                                                                                               |
+| `npm run preview`                  | 用 Vite 预览 `dist/`                                                                                                      |
+| `npm run server` / `npm run start` | 单进程托管 `dist/` 静态产物 + 比对接口（默认 `0.0.0.0:8080`）                                                             |
+| `npm run check:bundle`             | 检查 `dist/` 首屏静态闭包预算（入口 + `modulepreload` 合计 ≤ 160 KiB / gzip ≤ 64 KiB，且 `docx-editor` 必须保持动态加载） |
+| `npm test`                         | Vitest 单元测试                                                                                                           |
+| `npm run e2e`                      | 浏览器 E2E（自动复用或启动 dev server）                                                                                   |
+| `npm run e2e:large`                | 大文档压测 E2E（约 880 段落 + 表格）                                                                                      |
+| `npm run e2e:huge`                 | 200 页级压测 E2E（约 5160 段落 + 表格）                                                                                   |
+| `npm run e2e:api`                  | 比对接口端到端（自动启动并关闭临时服务）                                                                                  |
 
 CI 配置在 `.github/workflows/ci.yml`：`npm ci` → 类型检查 → 单元测试 → 构建与体积预算 → 系统 Chrome E2E → 接口 E2E。
 
@@ -94,15 +94,15 @@ E2E 覆盖：双屏加载、统计口径、页眉页脚默认过滤与开关纳�
 
 所有脚本均可从任意目录调用（内部会先切换到仓库根目录），失败时以非零退出码结束，可直接用于本地一键运行或 CI。Linux/macOS 首次使用先执行 `chmod +x scripts/*.sh`。
 
-| 脚本 | 作用 |
-| --- | --- |
-| `build` | `npm ci` + `npm run build`（类型检查 + Vite 构建），输出 `dist/` |
-| `run` | 默认启动开发服务器（`127.0.0.1:5173`） |
-| `run preview` | 预览 `dist/` 构建产物（`127.0.0.1:4173`，需先执行 `build`） |
-| `run serve` | 启动单进程静态 + 比对接口服务（默认 `127.0.0.1:8080`，需先执行 `build`） |
-| `docker-build` | 构建生产镜像（默认 `contract-diff-editor:latest`） |
-| `docker-run` | 以容器运行镜像（默认宿主端口 8080，任务目录挂载到 `./tasks`） |
-| `compose-up` / `compose-down` | 通过 Docker Compose v2 构建启动 / 停止移除 |
+| 脚本                          | 作用                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------ |
+| `build`                       | `npm ci` + `npm run build`（类型检查 + Vite 构建），输出 `dist/`         |
+| `run`                         | 默认启动开发服务器（`127.0.0.1:5173`）                                   |
+| `run preview`                 | 预览 `dist/` 构建产物（`127.0.0.1:4173`，需先执行 `build`）              |
+| `run serve`                   | 启动单进程静态 + 比对接口服务（默认 `127.0.0.1:8080`，需先执行 `build`） |
+| `docker-build`                | 构建生产镜像（默认 `contract-diff-editor:latest`）                       |
+| `docker-run`                  | 以容器运行镜像（默认宿主端口 8080，任务目录挂载到 `./tasks`）            |
+| `compose-up` / `compose-down` | 通过 Docker Compose v2 构建启动 / 停止移除                               |
 
 #### 本地构建与运行
 
@@ -164,19 +164,19 @@ npm run server         # 默认 http://0.0.0.0:8080
 
 ### 端点
 
-| 方法与路径 | 说明 |
-| --- | --- |
-| `POST /api/tasks` | 提交任务，`multipart/form-data`：`left`、`right`（必填，`.docx` 文件），`rules`（可选 JSON 字符串），`includeHeadersFooters`（可选 `true`/`false`）。返回 `201`：`{ taskId, status: "queued", createdAt, statusUrl, resultUrl }` |
-| `GET /api/tasks/:id` | 任务状态：`{ taskId, status, createdAt, startedAt?, finishedAt?, error? }`，`status` 为 `queued` / `running` / `succeeded` / `failed` |
-| `GET /api/tasks/:id/result` | 差异结果（JSON）；任务未成功时返回 `409` |
-| `DELETE /api/tasks/:id` | 删除任务目录；排队或执行中返回 `409`，成功返回 `204` |
-| `POST /api/records` | 创建比对记录，`multipart/form-data`：`left`、`right`（必填，`.docx`）。返回 `201`：`{ id, … }`，落盘左右字节 |
-| `GET /api/records` | 比对记录列表（`RecordMeta[]`，含 `similarity`/`stats`，不含字节） |
-| `GET /api/records/:id` | 读取比对记录：`{ left: { name, bytes(base64) }, right: { name, bytes(base64) } }` |
-| `DELETE /api/records/:id` | 删除比对记录，成功返回 `204` |
-| `POST /api/records/:id/sides/:side` | 比对页编辑保存时把该侧（`left`/`right`）写回记录自身，`multipart/form-data`：`file`（必填，`.docx`）、`name`、`original`、`similarity`、`stats`（可选 JSON）。返回 `200`：`{ id, side, name }` |
-| `POST /api/convert-docx` | 把 `.doc` 转成 `.docx`，`multipart/form-data`：`file`（必填，`.doc`）。返回 `200` 字节流；需服务端 LibreOffice，未安装返回 `503` |
-| `GET /healthz` | 健康检查：`{ "status": "ok" }` |
+| 方法与路径                          | 说明                                                                                                                                                                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/tasks`                   | 提交任务，`multipart/form-data`：`left`、`right`（必填，`.docx` 文件），`rules`（可选 JSON 字符串），`includeHeadersFooters`（可选 `true`/`false`）。返回 `201`：`{ taskId, status: "queued", createdAt, statusUrl, resultUrl }` |
+| `GET /api/tasks/:id`                | 任务状态：`{ taskId, status, createdAt, startedAt?, finishedAt?, error? }`，`status` 为 `queued` / `running` / `succeeded` / `failed`                                                                                            |
+| `GET /api/tasks/:id/result`         | 差异结果（JSON）；任务未成功时返回 `409`                                                                                                                                                                                         |
+| `DELETE /api/tasks/:id`             | 删除任务目录；排队或执行中返回 `409`，成功返回 `204`                                                                                                                                                                             |
+| `POST /api/records`                 | 创建比对记录，`multipart/form-data`：`left`、`right`（必填，`.docx`）。返回 `201`：`{ id, … }`，落盘左右字节                                                                                                                     |
+| `GET /api/records`                  | 比对记录列表（`RecordMeta[]`，含 `similarity`/`stats`，不含字节）                                                                                                                                                                |
+| `GET /api/records/:id`              | 读取比对记录：`{ left: { name, bytes(base64) }, right: { name, bytes(base64) } }`                                                                                                                                                |
+| `DELETE /api/records/:id`           | 删除比对记录，成功返回 `204`                                                                                                                                                                                                     |
+| `POST /api/records/:id/sides/:side` | 比对页编辑保存时把该侧（`left`/`right`）写回记录自身，`multipart/form-data`：`file`（必填，`.docx`）、`name`、`original`、`similarity`、`stats`（可选 JSON）。返回 `200`：`{ id, side, name }`                                   |
+| `POST /api/convert-docx`            | 把 `.doc` 转成 `.docx`，`multipart/form-data`：`file`（必填，`.doc`）。返回 `200` 字节流；需服务端 LibreOffice，未安装返回 `503`                                                                                                 |
+| `GET /healthz`                      | 健康检查：`{ "status": "ok" }`                                                                                                                                                                                                   |
 
 `rules` 字段与界面一致：`{ whitespace, fullwidth, dates, companyNames, companyKeywords[] }`，缺省取界面默认值（`whitespace`、`fullwidth` 为 `true`，其余为 `false`）。
 
@@ -188,9 +188,15 @@ npm run server         # 默认 http://0.0.0.0:8080
 {
   "taskId": "…",
   "generatedAt": "2026-12-04T09:00:00.000Z",
-  "rules": { "whitespace": true, "fullwidth": true, "dates": false, "companyNames": false, "companyKeywords": [] },
+  "rules": {
+    "whitespace": true,
+    "fullwidth": true,
+    "dates": false,
+    "companyNames": false,
+    "companyKeywords": [],
+  },
   "includeHeadersFooters": false,
-  "formatDetectionPaused": false,        // 任一侧含修订时为 true，此时不做格式比对
+  "formatDetectionPaused": false, // 任一侧含修订时为 true，此时不做格式比对
   "left": { "fileName": "old.docx", "paragraphs": 879, "revisions": 0, "comments": 0 },
   "right": { "fileName": "new.docx", "paragraphs": 878, "revisions": 0, "comments": 0 },
   "similarity": { "ratio": 0.9812, "leftChars": 41234, "rightChars": 41300, "changedChars": 1548 },
@@ -198,20 +204,20 @@ npm run server         # 默认 http://0.0.0.0:8080
   "chunks": [
     {
       "id": "modified:…",
-      "kind": "modified",                 // modified | added | deleted
-      "scope": "body",                    // body | header | footer | other
-      "left": { "blockId": "/word/document.xml#0.0.12", "text": "…" },   // 新增时为 null
-      "right": { "blockId": "/word/document.xml#0.0.12", "text": "…" },  // 删除时为 null
-      "leftRanges": [{ "start": 4, "length": 2 }],   // 保留的变更区间（已应用忽略规则）
+      "kind": "modified", // modified | added | deleted
+      "scope": "body", // body | header | footer | other
+      "left": { "blockId": "/word/document.xml#0.0.12", "text": "…" }, // 新增时为 null
+      "right": { "blockId": "/word/document.xml#0.0.12", "text": "…" }, // 删除时为 null
+      "leftRanges": [{ "start": 4, "length": 2 }], // 保留的变更区间（已应用忽略规则）
       "rightRanges": [{ "start": 4, "length": 2 }],
       "leftSensitive": [{ "start": 0, "length": 5, "kind": "amount" }],
       "rightSensitive": [],
       "edits": [{ "leftStart": 4, "leftLength": 2, "rightText": "12" }],
       "sensitiveOnly": false,
       "formatChanged": false,
-      "formatSummary": ""
-    }
-  ]
+      "formatSummary": "",
+    },
+  ],
 }
 ```
 
@@ -345,11 +351,11 @@ app.destroy();
 
 ### 三种引用方式
 
-| 方式 | 做法 | 适用 |
-| --- | --- | --- |
-| git submodule（推荐） | `git submodule add <repo-url> vendor/contract-diff` | 需要跟随上游修复 |
-| 拷贝 `src/` | 拷到宿主 `src/vendor/contract-diff/`，可删掉 `*.test.js` | 一次性集成、还要改代码 |
-| 源码路径引用 | 仓库并列放置，宿主直接 `import { mountApp } from '../contract-diff-editor/src/index.js'` | 两个仓库同机开发 |
+| 方式                  | 做法                                                                                     | 适用                   |
+| --------------------- | ---------------------------------------------------------------------------------------- | ---------------------- |
+| git submodule（推荐） | `git submodule add <repo-url> vendor/contract-diff`                                      | 需要跟随上游修复       |
+| 拷贝 `src/`           | 拷到宿主 `src/vendor/contract-diff/`，可删掉 `*.test.js`                                 | 一次性集成、还要改代码 |
+| 源码路径引用          | 仓库并列放置，宿主直接 `import { mountApp } from '../contract-diff-editor/src/index.js'` | 两个仓库同机开发       |
 
 宿主自行安装运行时依赖（版本与本项目对齐）：
 
@@ -369,14 +375,14 @@ const app = mountApp(document.getElementById('contract-diff'), { persistLang: fa
 
 ### 宿主必须满足的条件
 
-| 项 | 要求 |
-| --- | --- |
-| 打包器 | 需编译 JS 源码，支持 `.css` 导入、动态 `import()` 与 package `exports` 子路径（core 用到 `/store`、`/editor`、`/automation`、`/styles/editor.css`）；Vite 开箱可用 |
-| `import.meta.env` | `src/app/app.js` 读取 `import.meta.env.DEV` 与 `VITE_E2E`；非 Vite 宿主需用 DefinePlugin 之类注入 `import.meta.env`，否则该行运行时报错 |
-| 容器 | 挂载容器要有确定高度 |
-| 样式 | 宿主显式引入 `src/styles.css`（全部作用域在 `.app` 下），`src/page.css` 可选 |
-| 测试文件 | `*.test.js` 依赖 vitest 与 `samples/`，宿主不要编译它们（入口依赖图不含测试） |
-| 体积 | 编辑器核心约 5.9 MB 仍在首次载入文档时动态加载，宿主需保留代码分割 |
+| 项                | 要求                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 打包器            | 需编译 JS 源码，支持 `.css` 导入、动态 `import()` 与 package `exports` 子路径（core 用到 `/store`、`/editor`、`/automation`、`/styles/editor.css`）；Vite 开箱可用 |
+| `import.meta.env` | `src/app/app.js` 读取 `import.meta.env.DEV` 与 `VITE_E2E`；非 Vite 宿主需用 DefinePlugin 之类注入 `import.meta.env`，否则该行运行时报错                            |
+| 容器              | 挂载容器要有确定高度                                                                                                                                               |
+| 样式              | 宿主显式引入 `src/styles.css`（全部作用域在 `.app` 下），`src/page.css` 可选                                                                                       |
+| 测试文件          | `*.test.js` 依赖 vitest 与 `samples/`，宿主不要编译它们（入口依赖图不含测试）                                                                                      |
+| 体积              | 编辑器核心约 5.9 MB 仍在首次载入文档时动态加载，宿主需保留代码分割                                                                                                 |
 
 ## 实现边界与已知限制
 

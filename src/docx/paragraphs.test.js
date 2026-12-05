@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readParagraphFormats } from './format.js';
 import { readParagraphs } from './paragraphs.js';
 
-const readSample = (name) =>
-  readFileSync(new URL(`../../samples/${name}`, import.meta.url));
+const readSample = (name) => readFileSync(new URL(`../../samples/${name}`, import.meta.url));
 
 describe('readParagraphs', () => {
   it('reads body paragraphs with the same block ids and text format reader', () => {
@@ -13,9 +12,7 @@ describe('readParagraphs', () => {
     expect(result.ok).toBe(true);
 
     const formats = readParagraphFormats(bytes);
-    const body = result.paragraphs.filter((para) =>
-      para.blockId.startsWith('/word/document.xml#'),
-    );
+    const body = result.paragraphs.filter((para) => para.blockId.startsWith('/word/document.xml#'));
     expect(body.length).toBeGreaterThan(0);
     for (const para of body) {
       expect(formats.get(para.blockId)?.text).toBe(para.text);

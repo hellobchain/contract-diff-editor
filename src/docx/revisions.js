@@ -68,13 +68,7 @@ function runText(run) {
 }
 
 /** Create a w:ins or w:del element wrapping a run with the given text. */
-function makeRevision(
-  doc,
-  kind,
-  id,
-  author,
-  text,
-) {
+function makeRevision(doc, kind, id, author, text) {
   const wrapper = doc.createElementNS(WML_NS, `w:${kind}`);
   wrapper.setAttributeNS(WML_NS, 'w:id', String(id));
   wrapper.setAttributeNS(WML_NS, 'w:author', author);
@@ -91,13 +85,7 @@ function makeRevision(
  * Rewrite a paragraph so its text differences against `leftText` become w:ins/w:del markers.
  * The paragraph's existing runs are replaced by a sequence of keep/insert/delete runs.
  */
-function rewriteParagraph(
-  paragraph,
-  leftText,
-  rightText,
-  idCounter,
-  author,
-) {
+function rewriteParagraph(paragraph, leftText, rightText, idCounter, author) {
   const parts = diffText(leftText, rightText);
   const runs = paragraphRuns(paragraph);
   const doc = paragraph.ownerDocument;
@@ -166,12 +154,7 @@ function setRunText(run, text) {
 }
 
 /** Wrap a whole paragraph's content in a w:ins or w:del marker. */
-function wrapParagraph(
-  paragraph,
-  kind,
-  idCounter,
-  author,
-) {
+function wrapParagraph(paragraph, kind, idCounter, author) {
   const doc = paragraph.ownerDocument;
   const wrapper = doc.createElementNS(WML_NS, `w:${kind}`);
   wrapper.setAttributeNS(WML_NS, 'w:id', String(++idCounter.value));
@@ -191,12 +174,7 @@ function wrapParagraph(
  * original. `steps` is the paragraph alignment between the original (left) and edited
  * (right) documents; each step's `index` locates the paragraph in its document.
  */
-export function generateRevisions(
-  editedBytes,
-  _originalBytes,
-  steps,
-  options,
-) {
+export function generateRevisions(editedBytes, _originalBytes, steps, options) {
   const data = editedBytes instanceof Uint8Array ? editedBytes : new Uint8Array(editedBytes);
   const archive = readZip(data);
   if (!archive.ok) {
@@ -211,7 +189,13 @@ export function generateRevisions(
   // Group steps by story part so we can rewrite each part's XML once.
   const byPart = new Map();
   for (const step of steps) {
-    const part = partOf(step.type === 'pair' ? step.right.blockId : step.type === 'right' ? step.right.blockId : step.left.blockId);
+    const part = partOf(
+      step.type === 'pair'
+        ? step.right.blockId
+        : step.type === 'right'
+          ? step.right.blockId
+          : step.left.blockId,
+    );
     if (!byPart.has(part)) byPart.set(part, []);
     byPart.get(part).push(step);
   }
@@ -248,7 +232,13 @@ export function generateRevisions(
       if (step.type === 'pair') {
         const paragraph = paragraphs[step.right.index];
         if (!paragraph) continue;
-        generated += rewriteParagraph(paragraph, step.left.text, step.right.text, idCounter, options.author);
+        generated += rewriteParagraph(
+          paragraph,
+          step.left.text,
+          step.right.text,
+          idCounter,
+          options.author,
+        );
       } else if (step.type === 'right') {
         const paragraph = paragraphs[step.right.index];
         if (!paragraph) continue;

@@ -19,11 +19,7 @@ function totalChars(paragraphs) {
  * are already dropped from `chunks`, so a pure move does not count change either.
  * Pass the same paragraph lists that produced `chunks`.
  */
-export function computeSimilarity(
-  chunks,
-  left,
-  right,
-) {
+export function computeSimilarity(chunks, left, right) {
   const leftChars = totalChars(left);
   const rightChars = totalChars(right);
   const changedChars = rangeChars(chunks, 'left') + rangeChars(chunks, 'right');

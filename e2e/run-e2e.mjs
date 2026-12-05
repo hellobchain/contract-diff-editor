@@ -138,18 +138,20 @@ try {
             edits: chunk.edits.length,
           })),
           highlightFormat: document.querySelectorAll('.cd-diff-format').length,
-          scrolls: Array.from(
-            document.querySelectorAll('.docx-editor__scroll-container'),
-          ).map((el) => el.scrollTop),
+          scrolls: Array.from(document.querySelectorAll('.docx-editor__scroll-container')).map(
+            (el) => el.scrollTop,
+          ),
         }
       : null;
   });
   check('双屏就绪并完成比对', initial !== null);
   if (initial) {
     const { stats, chunks } = initial;
-    check('统计：修改 8 / 新增 2 / 删除 2 / 格式 1', 
+    check(
+      '统计：修改 8 / 新增 2 / 删除 2 / 格式 1',
       stats.modified === 8 && stats.added === 2 && stats.deleted === 2 && stats.formatted === 1,
-      JSON.stringify(stats));
+      JSON.stringify(stats),
+    );
     check(
       '页眉页脚默认不参与比对',
       chunks.every(
@@ -162,7 +164,9 @@ try {
     );
     check(
       '移动段落（以下无正文）被抵消',
-      chunks.every((chunk) => !chunk.left?.includes('以下无正文') && !chunk.right?.includes('以下无正文')),
+      chunks.every(
+        (chunk) => !chunk.left?.includes('以下无正文') && !chunk.right?.includes('以下无正文'),
+      ),
     );
     check(
       '表格单元格短数值配对为修改',
@@ -185,7 +189,9 @@ try {
     await page.getByRole('button', { name: '下一处', exact: true }).click();
     await page.waitForTimeout(900);
     const afterScroll = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('.docx-editor__scroll-container')).map((el) => el.scrollTop),
+      Array.from(document.querySelectorAll('.docx-editor__scroll-container')).map(
+        (el) => el.scrollTop,
+      ),
     );
     check(
       '差异导航触发滚动',
@@ -199,7 +205,9 @@ try {
     const app = window.__cdApp;
     const plain = app.getDiffState();
     const raw = window.__cd.diff;
-    const leftBlockIds = new Set(raw.chunks.flatMap((chunk) => (chunk.left ? [chunk.left.blockId] : [])));
+    const leftBlockIds = new Set(
+      raw.chunks.flatMap((chunk) => (chunk.left ? [chunk.left.blockId] : [])),
+    );
     const sampleLeft = raw.chunks.find((chunk) => chunk.left && chunk.right)?.left.blockId ?? null;
     const flashCount = () =>
       document.querySelectorAll('.app [data-paragraph-id].cd-locate-flash').length;
@@ -228,7 +236,8 @@ try {
           samplesFields: plain && Array.isArray(plain.chunks) && typeof plain.stats === 'object',
           chunksMatch: plain && plain.chunks.length === raw.chunks.length,
           statsMatch: plain && plain.chunks.length === raw.stats.total,
-          leftToRightIsObject: plain && !(plain.leftToRight instanceof Map) && typeof plain.leftToRight === 'object',
+          leftToRightIsObject:
+            plain && !(plain.leftToRight instanceof Map) && typeof plain.leftToRight === 'object',
           rightToLeftIsObject: plain && typeof plain.rightToLeft === 'object',
           mappingValid: Boolean(sampleLeft && mapped && mapped === reciprocal),
           located: sampleLeft === null || flashCount() > 0,
@@ -241,7 +250,10 @@ try {
   });
   check('嵌入 API 暴露 getDiffState/locateByBlockId/on/off/destroy', embed.hasApi);
   check('getDiffState 返回完整结构（chunks/groups/映射/stats）', embed.hasFields);
-  check('getDiffState 返回普通对象映射（非 Map，.get 需用下标）', embed.leftToRightIsObject && embed.rightToLeftIsObject);
+  check(
+    'getDiffState 返回普通对象映射（非 Map，.get 需用下标）',
+    embed.leftToRightIsObject && embed.rightToLeftIsObject,
+  );
   check('getDiffState 与内部 diff 的块数一致', embed.chunksMatch);
   check('getDiffState 统计与内部 diff 一致', embed.statsMatch);
   check('leftToRight / rightToLeft 双向映射闭合', embed.mappingValid, String(embed.sampleLeft));
@@ -299,7 +311,10 @@ try {
           empty: card.querySelector('.diff-card__empty')?.textContent ?? null,
           changed: card.querySelectorAll('.diff-card__seg--changed').length,
           insidePane: Boolean(
-            pane && box.left >= pane.left - 1 && box.right <= pane.right + 1 && box.top >= pane.top - 1,
+            pane &&
+            box.left >= pane.left - 1 &&
+            box.right <= pane.right + 1 &&
+            box.top >= pane.top - 1,
           ),
         };
       };
@@ -422,15 +437,15 @@ try {
   // --- header/footer comparison scope ---
   const scopeBaseline = await page.evaluate(() => window.__cd.diff.stats.total);
   await page.getByRole('checkbox', { name: '比较页眉页脚' }).check();
-  await page.waitForFunction(
-    (base) => window.__cd?.diff?.stats.total === base + 1,
-    scopeBaseline,
-    { timeout: 15_000 },
-  );
+  await page.waitForFunction((base) => window.__cd?.diff?.stats.total === base + 1, scopeBaseline, {
+    timeout: 15_000,
+  });
   const scopeOn = await page.evaluate(() => ({
     total: window.__cd.diff.stats.total,
     header: window.__cd.diff.chunks
-      .filter((chunk) => (chunk.left?.blockId ?? chunk.right?.blockId ?? '').startsWith('/word/header'))
+      .filter((chunk) =>
+        (chunk.left?.blockId ?? chunk.right?.blockId ?? '').startsWith('/word/header'),
+      )
       .map((chunk) => ({
         kind: chunk.kind,
         left: chunk.left?.text ?? null,
@@ -468,11 +483,9 @@ try {
   }
 
   await page.getByRole('checkbox', { name: '比较页眉页脚' }).uncheck();
-  await page.waitForFunction(
-    (base) => window.__cd?.diff?.stats.total === base,
-    scopeBaseline,
-    { timeout: 15_000 },
-  );
+  await page.waitForFunction((base) => window.__cd?.diff?.stats.total === base, scopeBaseline, {
+    timeout: 15_000,
+  });
 
   const foundCell = await seekChunk(page, async () => {
     const text = (await detailText(page, '.detail-left'))?.replace(/\s+/g, ' ').trim();
@@ -489,7 +502,11 @@ try {
     );
     check('接受右侧后左侧表格单元格更新为 12', accepted);
     const totalAfter = await page.evaluate(() => window.__cd.diff.stats.total);
-    check('接受后重新比对且差异数减少', totalAfter === totalBefore - 1, `${totalBefore} -> ${totalAfter}`);
+    check(
+      '接受后重新比对且差异数减少',
+      totalAfter === totalBefore - 1,
+      `${totalBefore} -> ${totalAfter}`,
+    );
   }
 
   const foundFormat = await seekChunk(page, async () => {
@@ -611,9 +628,7 @@ try {
   });
   check(
     '标签切换后恢复滚动位置',
-    restoredTop !== null &&
-      scrolledTop !== null &&
-      Math.abs(restoredTop - scrolledTop.top) < 5,
+    restoredTop !== null && scrolledTop !== null && Math.abs(restoredTop - scrolledTop.top) < 5,
     `${scrolledTop?.top} -> ${restoredTop}`,
   );
   await page.setViewportSize({ width: 1700, height: 1000 });
@@ -624,7 +639,9 @@ try {
   await page.waitForFunction(
     () => {
       const diff = window.__cd?.diff;
-      const files = Array.from(document.querySelectorAll('.pane-file')).map((el) => el.textContent ?? '');
+      const files = Array.from(document.querySelectorAll('.pane-file')).map(
+        (el) => el.textContent ?? '',
+      );
       return (
         files.some((name) => name.includes('revision-old')) &&
         files.some((name) => name.includes('revision-new')) &&
@@ -695,9 +712,7 @@ try {
     const accepted = await page.evaluate(() =>
       window.__cd.left
         .getParagraphs()
-        .some(
-          (para) => para.acceptedText.includes('45日') && !para.acceptedText.includes('30日'),
-        ),
+        .some((para) => para.acceptedText.includes('45日') && !para.acceptedText.includes('30日')),
     );
     check('接受右侧把最终稿写回左文档', accepted);
   }
@@ -791,16 +806,15 @@ try {
   await page.waitForTimeout(400);
   const revArchive = readFileSync(revPath);
   const revXml = readZipEntry(revArchive, 'word/document.xml').toString('utf8');
-  check(
-    '含修订导出保留修订标记',
-    revXml.includes('<w:ins') || revXml.includes('<w:del'),
-  );
+  check('含修订导出保留修订标记', revXml.includes('<w:ins') || revXml.includes('<w:del'));
 
   // --- export generates revisions by comparing edited vs original ---
   await uploadAndCompare(page, OLD_DOCX, REV_NEW_DOCX);
   await page.waitForFunction(
     () => {
-      const files = Array.from(document.querySelectorAll('.pane-file')).map((el) => el.textContent ?? '');
+      const files = Array.from(document.querySelectorAll('.pane-file')).map(
+        (el) => el.textContent ?? '',
+      );
       return files.some((name) => name.includes('complex-old')) && window.__cd?.left;
     },
     null,
@@ -815,7 +829,12 @@ try {
     if (!target) return false;
     const result = left.exec({
       type: 'replaceAcceptedText',
-      match: { blockId: target.blockId, start: 0, length: target.acceptedText.length, expectedText: target.acceptedText },
+      match: {
+        blockId: target.blockId,
+        start: 0,
+        length: target.acceptedText.length,
+        expectedText: target.acceptedText,
+      },
       text: '乙方：恒远智能装备有限公司',
     });
     return result.ok;
@@ -872,7 +891,12 @@ try {
     if (!target) return false;
     const result = left.exec({
       type: 'replaceAcceptedText',
-      match: { blockId: target.blockId, start: 0, length: target.acceptedText.length, expectedText: target.acceptedText },
+      match: {
+        blockId: target.blockId,
+        start: 0,
+        length: target.acceptedText.length,
+        expectedText: target.acceptedText,
+      },
       text: '乙方：恒远智能科技有限公司',
     });
     return result.ok;
@@ -897,16 +921,15 @@ try {
   await page.waitForTimeout(400);
   const genArchive = readFileSync(genPath);
   const genXml = readZipEntry(genArchive, 'word/document.xml').toString('utf8');
-  check(
-    '导出对比生成修订标记',
-    genXml.includes('<w:ins') && genXml.includes('<w:del'),
-  );
+  check('导出对比生成修订标记', genXml.includes('<w:ins') && genXml.includes('<w:del'));
 
   // Restore the left document to revision-new.docx for the following clean-export checks.
   await uploadAndCompare(page, REV_NEW_DOCX, REV_NEW_DOCX);
   await page.waitForFunction(
     () => {
-      const files = Array.from(document.querySelectorAll('.pane-file')).map((el) => el.textContent ?? '');
+      const files = Array.from(document.querySelectorAll('.pane-file')).map(
+        (el) => el.textContent ?? '',
+      );
       return files.some((name) => name.includes('revision-new')) && window.__cd?.left;
     },
     null,
@@ -938,7 +961,8 @@ try {
   const commentsXml = readZipEntry(cleanArchive, 'word/comments.xml').toString('utf8');
   check('导出保留批注', commentsXml.includes('付款金额以财务复核为准'));
 
-  const leftReviewBadge = (await page.locator('.pane').nth(0).locator('.pane-review').textContent()) ?? '';
+  const leftReviewBadge =
+    (await page.locator('.pane').nth(0).locator('.pane-review').textContent()) ?? '';
   check('导出后左文档修订计数清零', !leftReviewBadge.includes('修订'), leftReviewBadge);
 
   // --- responsive layout and language switch ---
@@ -1048,7 +1072,9 @@ try {
   await editButtons.nth(0).click();
   await page.waitForTimeout(200);
   const editRestored = await page.evaluate(() =>
-    Array.from(document.querySelectorAll('.pane-mode')).map((el) => el.getAttribute('aria-pressed')),
+    Array.from(document.querySelectorAll('.pane-mode')).map((el) =>
+      el.getAttribute('aria-pressed'),
+    ),
   );
   check('重新开启左侧编辑模式', editRestored[0] === 'true', JSON.stringify(editRestored));
 
@@ -1104,7 +1130,9 @@ try {
 }
 
 for (const result of checks) {
-  console.log(`${result.ok ? 'PASS' : 'FAIL'} ${result.name}${result.detail ? ` :: ${result.detail}` : ''}`);
+  console.log(
+    `${result.ok ? 'PASS' : 'FAIL'} ${result.name}${result.detail ? ` :: ${result.detail}` : ''}`,
+  );
 }
 const failed = checks.filter((result) => !result.ok);
 if (failure) {

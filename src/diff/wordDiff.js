@@ -13,9 +13,7 @@ function isCjkHeavy(text) {
   return cjk / text.length > 0.15;
 }
 
-function buildGroups(
-  parts,
-) {
+function buildGroups(parts) {
   const groups = [];
   let leftOffset = 0;
   let rightOffset = 0;
@@ -121,10 +119,7 @@ function shouldKeepGroup(
   return { keep: true, sensitiveOnly: false };
 }
 
-function filterMarks(
-  marks,
-  ranges,
-) {
+function filterMarks(marks, ranges) {
   const kept = [];
   const seen = new Set();
   for (const mark of marks) {
@@ -137,15 +132,9 @@ function filterMarks(
   return kept.sort((a, b) => a.start - b.start);
 }
 
-export function diffParagraphs(
-  leftText,
-  rightText,
-  rules,
-) {
+export function diffParagraphs(leftText, rightText, rules) {
   const useChars = isCjkHeavy(leftText) || isCjkHeavy(rightText);
-  const parts = useChars
-    ? diffChars(leftText, rightText)
-    : diffWordsWithSpace(leftText, rightText);
+  const parts = useChars ? diffChars(leftText, rightText) : diffWordsWithSpace(leftText, rightText);
 
   const leftMarks = findSensitive(leftText);
   const rightMarks = findSensitive(rightText);

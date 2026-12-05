@@ -7,10 +7,7 @@ function failureDetail(result) {
   return '批次被拒绝';
 }
 
-function handleResult(
-  result,
-  what,
-) {
+function handleResult(result, what) {
   if (!result || result.status !== 'ok' || result.value.kind !== 'handle') {
     throw new Error(`${what} 未返回句柄（${failureDetail(result)}）`);
   }
@@ -20,15 +17,14 @@ function handleResult(
 function readBody(host) {
   const docResponse = host.execute({ operations: [{ op: 'getDocument' }] });
   const bodyResponse = host.execute({
-    operations: [{ op: 'getBody', document: handleResult(docResponse.results[0], '读取文档根节点') }],
+    operations: [
+      { op: 'getBody', document: handleResult(docResponse.results[0], '读取文档根节点') },
+    ],
   });
   return handleResult(bodyResponse.results[0], '读取文档正文');
 }
 
-function readParagraphIds(
-  host,
-  body,
-) {
+function readParagraphIds(host, body) {
   const response = host.execute({ operations: [{ op: 'getParagraphs', body }] });
   const first = response.results[0];
   if (!first || first.status !== 'ok' || first.value.kind !== 'handles') {
@@ -49,22 +45,14 @@ function readParagraphIds(
   return byId;
 }
 
-function insertOne(
-  host,
-  anchor,
-  where,
-  text,
-) {
+function insertOne(host, anchor, where, text) {
   const response = host.execute({
     operations: [{ op: 'insertParagraph', anchor, where, text }],
   });
   return handleResult(response.results[0], '插入段落');
 }
 
-export function applyStructurePlan(
-  instance,
-  plan,
-) {
+export function applyStructurePlan(instance, plan) {
   const inserts = plan.inserts.filter((group) => group.texts.length > 0);
   const deletes = plan.deleteParaIds.filter(Boolean);
   const outcome = { inserted: 0, deleted: 0, missingAnchors: [] };

@@ -112,7 +112,8 @@ const zh = {
   'msg.noDiff': '两侧文档在当前忽略规则下没有差异',
   'msg.onlyDocx': '仅支持 .docx / .doc 文件',
   'msg.readFailed': '读取文件失败：{error}',
-  'msg.convertFailed': '文档转换失败：{error}（.doc 需服务端 LibreOffice 转换，也可在 Word 中另存为 .docx）',
+  'msg.convertFailed':
+    '文档转换失败：{error}（.doc 需服务端 LibreOffice 转换，也可在 Word 中另存为 .docx）',
   'msg.diffRemoteFailed': '比对服务调用失败：{error}',
   'msg.loaded': '已加载{side}侧文档：{name}{note}',
   'msg.side.left': '左',
@@ -300,8 +301,7 @@ const en = {
   'pane.editorLoading': 'Loading editor…',
   'pane.revisions': 'Revisions {count}',
   'pane.comments': 'Comments {count}',
-  'pane.reviewTitle':
-    'Tracked changes are compared final version; format detection is paused',
+  'pane.reviewTitle': 'Tracked changes are compared final version; format detection is paused',
   'pane.editOn': 'Editing: on',
   'pane.editOff': 'Editing: off',
   'pane.editTitle': 'Toggle editing for this document',
@@ -348,8 +348,7 @@ const en = {
   'msg.exportFailed': 'Export failed: {error}',
   'msg.saved': 'Saved the {side} document',
   'msg.saveFailed': 'Save failed: {error}',
-  'msg.formatOnly':
-    'This difference is format-only; adjust it manually in Word',
+  'msg.formatOnly': 'This difference is format-only; adjust it manually in Word',
   'msg.storyManual': '{scope} differences cannot be accepted automatically; adjust them in Word',
   'msg.acceptFailed': 'Operation failed: {error}',
   'msg.kept': 'Kept left version: {snippet}',
@@ -421,10 +420,8 @@ const en = {
   'accept.batch.deleted': '{count} deleted',
   'accept.batch.skippedFormat': 'skipped {count} format-only',
   'accept.batch.skippedOther': 'skipped {count} no-op',
-  'accept.batch.skippedStory':
-    'skipped {count} header/footer difference(s); adjust them in Word',
-  'accept.batch.storyOnly':
-    '{count} header/footer difference(s) remain; adjust them in Word',
+  'accept.batch.skippedStory': 'skipped {count} header/footer difference(s); adjust them in Word',
+  'accept.batch.storyOnly': '{count} header/footer difference(s) remain; adjust them in Word',
   'accept.batch.failed': '{count} failed; compare again',
   'accept.batch.sep': ', ',
 

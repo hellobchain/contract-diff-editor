@@ -69,9 +69,7 @@ export function buildDiffReport(input) {
     t('stats.formatted', { count: stats.formatted }),
     t('stats.total', { count: stats.total }),
     t('stats.groups', { count: stats.groups }),
-    ...(similarity
-      ? [t('stats.similarity', { value: formatSimilarity(similarity.ratio) })]
-      : []),
+    ...(similarity ? [t('stats.similarity', { value: formatSimilarity(similarity.ratio) })] : []),
   ]
     .map((item) => `<span>${escapeHtml(item)}</span>`)
     .join('');

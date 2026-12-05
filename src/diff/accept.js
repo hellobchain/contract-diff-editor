@@ -3,10 +3,7 @@ import { t } from '../i18n.js';
 const ok = (changed, message = '') => ({ ok: true, changed, message });
 const fail = (message) => ({ ok: false, changed: false, message });
 
-async function applyPlan(
-  instance,
-  plan,
-) {
+async function applyPlan(instance, plan) {
   const { applyStructurePlan } = await import('../docx/automation');
   return applyStructurePlan(instance, plan);
 }
@@ -16,10 +13,7 @@ async function applyPlan(
  * paragraph that exists on both sides, otherwise before the nearest following one,
  * otherwise at the top.
  */
-export function findInsertAnchor(
-  chunks,
-  index,
-) {
+export function findInsertAnchor(chunks, index) {
   for (let i = index - 1; i >= 0; i -= 1) {
     const chunk = chunks[i];
     if (chunk.kind === 'deleted') continue;
@@ -65,12 +59,7 @@ function batchMessage(outcome) {
  * paragraph structure intact), then all insertions and deletions go through a single
  * structure plan so paragraph handles are resolved once.
  */
-export async function acceptAllChunks(
-  instance,
-  chunks,
-  paraIds,
-  kept = new Set(),
-) {
+export async function acceptAllChunks(instance, chunks, paraIds, kept = new Set()) {
   const outcome = {
     ok: true,
     changed: false,
@@ -114,17 +103,19 @@ export async function acceptAllChunks(
         continue;
       }
       const anchor = findInsertAnchor(chunks, index);
-      const afterParaId = anchor.afterBlockId
-        ? paraIds.get(anchor.afterBlockId) ?? null
-        : null;
+      const afterParaId = anchor.afterBlockId ? (paraIds.get(anchor.afterBlockId) ?? null) : null;
       const beforeParaId = anchor.beforeBlockId
-        ? paraIds.get(anchor.beforeBlockId) ?? null
+        ? (paraIds.get(anchor.beforeBlockId) ?? null)
         : null;
       if ((anchor.afterBlockId && !afterParaId) || (anchor.beforeBlockId && !beforeParaId)) {
         outcome.failed += 1;
         continue;
       }
-      const key = afterParaId ? `after:${afterParaId}` : beforeParaId ? `before:${beforeParaId}` : 'top';
+      const key = afterParaId
+        ? `after:${afterParaId}`
+        : beforeParaId
+          ? `before:${beforeParaId}`
+          : 'top';
       let group = inserts.get(key);
       if (!group) {
         group = { afterParaId, beforeParaId, texts: [], chunkIds: [] };
@@ -201,10 +192,7 @@ function planEdit(blockId, paragraphText, edit) {
   };
 }
 
-export function applyChunkEdits(
-  instance,
-  chunk,
-) {
+export function applyChunkEdits(instance, chunk) {
   const para = chunk.left;
   if (!para) return fail(t('accept.noLeft'));
   if (chunk.edits.length === 0) return ok(false, t('accept.ignoredOnly'));
@@ -229,16 +217,13 @@ export function applyChunkEdits(
     }
     if (result.changed) applied += 1;
   }
-  return ok(applied > 0, applied > 0 ? t('accept.applied', { count: applied }) : t('accept.unchanged'));
+  return ok(
+    applied > 0,
+    applied > 0 ? t('accept.applied', { count: applied }) : t('accept.unchanged'),
+  );
 }
 
-export async function acceptChunkRight(
-  instance,
-  chunk,
-  chunks,
-  index,
-  paraIds,
-) {
+export async function acceptChunkRight(instance, chunk, chunks, index, paraIds) {
   if (chunk.kind === 'modified') {
     return applyChunkEdits(instance, chunk);
   }
@@ -246,8 +231,8 @@ export async function acceptChunkRight(
   if (chunk.kind === 'added') {
     if (!chunk.right) return fail(t('accept.missingRight'));
     const anchor = findInsertAnchor(chunks, index);
-    const afterParaId = anchor.afterBlockId ? paraIds.get(anchor.afterBlockId) ?? null : null;
-    const beforeParaId = anchor.beforeBlockId ? paraIds.get(anchor.beforeBlockId) ?? null : null;
+    const afterParaId = anchor.afterBlockId ? (paraIds.get(anchor.afterBlockId) ?? null) : null;
+    const beforeParaId = anchor.beforeBlockId ? (paraIds.get(anchor.beforeBlockId) ?? null) : null;
     if (anchor.afterBlockId && !afterParaId) {
       return fail(t('accept.anchorUnresolved'));
     }

@@ -13,15 +13,15 @@ npm run server         # 默认 http://0.0.0.0:8080
 
 ### 环境变量
 
-| 变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `APP_HOST` | `0.0.0.0` | 监听地址 |
-| `APP_PORT` | `8080` | 监听端口 |
-| `TASKS_DIR` | `./tasks` | 比对任务目录 |
-| `DOCS_DIR` | `./docs` | 比对记录存储目录 |
-| `DIST_DIR` | `./dist` | 静态产物目录 |
-| `MAX_UPLOAD_BYTES` | `67108864`（64 MiB） | 单次上传内容上限 |
-| `APP_CORS_ORIGINS` | 空（跨域关闭） | 允许的浏览器来源，逗号分隔（如 `https://a.com,https://b.com`，`*` 表示全部） |
+| 变量               | 默认值               | 说明                                                                         |
+| ------------------ | -------------------- | ---------------------------------------------------------------------------- |
+| `APP_HOST`         | `0.0.0.0`            | 监听地址                                                                     |
+| `APP_PORT`         | `8080`               | 监听端口                                                                     |
+| `TASKS_DIR`        | `./tasks`            | 比对任务目录                                                                 |
+| `DOCS_DIR`         | `./docs`             | 比对记录存储目录                                                             |
+| `DIST_DIR`         | `./dist`             | 静态产物目录                                                                 |
+| `MAX_UPLOAD_BYTES` | `67108864`（64 MiB） | 单次上传内容上限                                                             |
+| `APP_CORS_ORIGINS` | 空（跨域关闭）       | 允许的浏览器来源，逗号分隔（如 `https://a.com,https://b.com`，`*` 表示全部） |
 
 ### CORS
 
@@ -39,19 +39,19 @@ APP_CORS_ORIGINS=* npm run server
 
 ## 端点一览
 
-| 方法与路径 | 说明 |
-| --- | --- |
-| `GET /healthz` | 健康检查 |
-| `POST /api/tasks` | 提交比对任务 |
-| `GET /api/tasks/:id` | 查询任务状态 |
-| `GET /api/tasks/:id/result` | 获取差异结果 |
-| `DELETE /api/tasks/:id` | 删除任务 |
-| `POST /api/records` | 创建比对记录（multipart `left`/`right`） |
-| `GET /api/records` | 比对记录列表（RecordMeta[]，不含字节） |
-| `GET /api/records/:id` | 读取比对记录（含 base64 字节） |
-| `DELETE /api/records/:id` | 删除比对记录 |
-| `POST /api/records/:id/sides/:side` | 比对页编辑保存时把某侧写回记录自身 |
-| `POST /api/convert-docx` | 把 `.doc` 转成 `.docx`（需服务端 LibreOffice） |
+| 方法与路径                          | 说明                                           |
+| ----------------------------------- | ---------------------------------------------- |
+| `GET /healthz`                      | 健康检查                                       |
+| `POST /api/tasks`                   | 提交比对任务                                   |
+| `GET /api/tasks/:id`                | 查询任务状态                                   |
+| `GET /api/tasks/:id/result`         | 获取差异结果                                   |
+| `DELETE /api/tasks/:id`             | 删除任务                                       |
+| `POST /api/records`                 | 创建比对记录（multipart `left`/`right`）       |
+| `GET /api/records`                  | 比对记录列表（RecordMeta[]，不含字节）         |
+| `GET /api/records/:id`              | 读取比对记录（含 base64 字节）                 |
+| `DELETE /api/records/:id`           | 删除比对记录                                   |
+| `POST /api/records/:id/sides/:side` | 比对页编辑保存时把某侧写回记录自身             |
+| `POST /api/convert-docx`            | 把 `.doc` 转成 `.docx`（需服务端 LibreOffice） |
 
 错误响应统一为 `{ "error": "说明" }`。常见状态码：`400`（缺文件、非 DOCX、`rules` 非 JSON）、`404`（未知任务/接口/记录）、`405`（方法不符）、`409`（结果未就绪 / 删除进行中的任务）、`413`（超过上传上限）、`415`（非 multipart）、`422`（文档转换失败）、`503`（服务端未安装 LibreOffice）。
 
@@ -81,12 +81,12 @@ APP_CORS_ORIGINS=* npm run server
 
 **请求**：`multipart/form-data`
 
-| 字段 | 必填 | 说明 |
-| --- | --- | --- |
-| `left` | 是 | 旧版 `.docx` 文件 |
-| `right` | 是 | 新版 `.docx` 文件 |
-| `rules` | 否 | JSON 字符串，忽略规则 |
-| `includeHeadersFooters` | 否 | `true`/`false`，是否纳入页眉页脚比对 |
+| 字段                    | 必填 | 说明                                 |
+| ----------------------- | ---- | ------------------------------------ |
+| `left`                  | 是   | 旧版 `.docx` 文件                    |
+| `right`                 | 是   | 新版 `.docx` 文件                    |
+| `rules`                 | 否   | JSON 字符串，忽略规则                |
+| `includeHeadersFooters` | 否   | `true`/`false`，是否纳入页眉页脚比对 |
 
 `rules` 字段与界面一致：`{ whitespace, fullwidth, dates, companyNames, companyKeywords[] }`，缺省取界面默认值（`whitespace`、`fullwidth` 为 `true`，其余为 `false`）。
 
@@ -113,11 +113,11 @@ APP_CORS_ORIGINS=* npm run server
 ```json
 {
   "taskId": "…",
-  "status": "queued",        // queued | running | succeeded | failed
+  "status": "queued", // queued | running | succeeded | failed
   "createdAt": "…",
-  "startedAt": "…",          // 可选
-  "finishedAt": "…",         // 可选
-  "error": "…"               // 可选，仅 failed
+  "startedAt": "…", // 可选
+  "finishedAt": "…", // 可选
+  "error": "…" // 可选，仅 failed
 }
 ```
 
@@ -145,9 +145,15 @@ APP_CORS_ORIGINS=* npm run server
 {
   "taskId": "…",
   "generatedAt": "2026-12-04T09:00:00.000Z",
-  "rules": { "whitespace": true, "fullwidth": true, "dates": false, "companyNames": false, "companyKeywords": [] },
+  "rules": {
+    "whitespace": true,
+    "fullwidth": true,
+    "dates": false,
+    "companyNames": false,
+    "companyKeywords": [],
+  },
   "includeHeadersFooters": false,
-  "formatDetectionPaused": false,        // 任一侧含修订时为 true，此时不做格式比对
+  "formatDetectionPaused": false, // 任一侧含修订时为 true，此时不做格式比对
   "left": { "fileName": "old.docx", "paragraphs": 879, "revisions": 0, "comments": 0 },
   "right": { "fileName": "new.docx", "paragraphs": 878, "revisions": 0, "comments": 0 },
   "similarity": { "ratio": 0.9812, "leftChars": 41234, "rightChars": 41300, "changedChars": 1548 },
@@ -155,20 +161,20 @@ APP_CORS_ORIGINS=* npm run server
   "chunks": [
     {
       "id": "modified:…",
-      "kind": "modified",                 // modified | added | deleted
-      "scope": "body",                    // body | header | footer | other
-      "left": { "blockId": "/word/document.xml#0.0.12", "text": "…" },   // 新增时为 null
-      "right": { "blockId": "/word/document.xml#0.0.12", "text": "…" },  // 删除时为 null
-      "leftRanges": [{ "start": 4, "length": 2 }],   // 保留的变更区间（已应用忽略规则）
+      "kind": "modified", // modified | added | deleted
+      "scope": "body", // body | header | footer | other
+      "left": { "blockId": "/word/document.xml#0.0.12", "text": "…" }, // 新增时为 null
+      "right": { "blockId": "/word/document.xml#0.0.12", "text": "…" }, // 删除时为 null
+      "leftRanges": [{ "start": 4, "length": 2 }], // 保留的变更区间（已应用忽略规则）
       "rightRanges": [{ "start": 4, "length": 2 }],
       "leftSensitive": [{ "start": 0, "length": 5, "kind": "amount" }],
       "rightSensitive": [],
       "edits": [{ "leftStart": 4, "leftLength": 2, "rightText": "12" }],
       "sensitiveOnly": false,
       "formatChanged": false,
-      "formatSummary": ""
-    }
-  ]
+      "formatSummary": "",
+    },
+  ],
 }
 ```
 
@@ -222,10 +228,10 @@ DOCS_DIR/<记录id>/
 
 **请求**：`multipart/form-data`
 
-| 字段 | 必填 | 说明 |
-| --- | --- | --- |
-| `left` | 是 | 左侧 `.docx` 文件 |
-| `right` | 是 | 右侧 `.docx` 文件 |
+| 字段    | 必填 | 说明              |
+| ------- | ---- | ----------------- |
+| `left`  | 是   | 左侧 `.docx` 文件 |
+| `right` | 是   | 右侧 `.docx` 文件 |
 
 **响应 `201`**：返回新记录的元数据（含 `id`），并落盘左右字节。
 
@@ -266,13 +272,13 @@ DOCS_DIR/<记录id>/
 
 **请求**：`multipart/form-data`
 
-| 字段 | 必填 | 说明 |
-| --- | --- | --- |
-| `file` | 是 | `.docx` 文件（该侧当前字节） |
-| `name` | 否 | 文件名，缺省取 `file` 的文件名 |
-| `original` | 否 | `.docx` 文件（原始字节，导出修订基线），缺省取 `file` |
-| `similarity` | 否 | 相似度值（写入记录元数据） |
-| `stats` | 否 | JSON 字符串，更新记录元数据 |
+| 字段         | 必填 | 说明                                                  |
+| ------------ | ---- | ----------------------------------------------------- |
+| `file`       | 是   | `.docx` 文件（该侧当前字节）                          |
+| `name`       | 否   | 文件名，缺省取 `file` 的文件名                        |
+| `original`   | 否   | `.docx` 文件（原始字节，导出修订基线），缺省取 `file` |
+| `similarity` | 否   | 相似度值（写入记录元数据）                            |
+| `stats`      | 否   | JSON 字符串，更新记录元数据                           |
 
 **响应 `200`**
 
@@ -292,9 +298,9 @@ DOCS_DIR/<记录id>/
 
 **请求**：`multipart/form-data`
 
-| 字段 | 必填 | 说明 |
-| --- | --- | --- |
-| `file` | 是 | `.doc` 文件 |
+| 字段   | 必填 | 说明        |
+| ------ | ---- | ----------- |
+| `file` | 是   | `.doc` 文件 |
 
 **响应 `200`**：body 为转换后的 `.docx` 字节流，`Content-Type` 为 `application/vnd.openxmlformats-officedocument.wordprocessingml.document`，文件名（`.doc` → `.docx`）在 `X-Doc-Name` 头（URL 编码）。
 

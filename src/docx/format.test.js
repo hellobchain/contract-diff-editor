@@ -3,11 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { readParagraphFormats } from './format.js';
 import { compareParagraphFormat, formatKey } from './formatCompare.js';
 
-const readSample = (name) =>
-  readFileSync(new URL(`../../samples/${name}`, import.meta.url));
+const readSample = (name) => readFileSync(new URL(`../../samples/${name}`, import.meta.url));
 
-const find = (map, prefix) =>
-  [...map.values()].find((para) => para.text.startsWith(prefix));
+const find = (map, prefix) => [...map.values()].find((para) => para.text.startsWith(prefix));
 
 const runFormat = (overrides = {}) => ({
   bold: false,

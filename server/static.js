@@ -37,12 +37,7 @@ async function statOrNull(target) {
  * Serves the built SPA. Unknown paths without a file extension fall back to
  * `index.html` so client-side routes keep working; returns false when nothing matched.
  */
-export async function serveStatic(
-  root,
-  req,
-  res,
-  pathname,
-) {
+export async function serveStatic(root, req, res, pathname) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
 
   let decoded;

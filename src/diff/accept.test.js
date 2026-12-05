@@ -5,12 +5,8 @@ function chunk(kind, leftId, rightId) {
   return {
     id: `${kind}:${leftId ?? ''}:${rightId ?? ''}`,
     kind,
-    left: leftId
-      ? { blockId: leftId, text: `left-${leftId}`, index: 0 }
-      : undefined,
-    right: rightId
-      ? { blockId: rightId, text: `right-${rightId}`, index: 0 }
-      : undefined,
+    left: leftId ? { blockId: leftId, text: `left-${leftId}`, index: 0 } : undefined,
+    right: rightId ? { blockId: rightId, text: `right-${rightId}`, index: 0 } : undefined,
     leftRanges: [],
     rightRanges: [],
     leftSensitive: [],
@@ -66,7 +62,11 @@ describe('acceptAllChunks', () => {
 
 describe('findInsertAnchor', () => {
   it('anchors after the nearest preceding left paragraph', () => {
-    const chunks = [chunk('modified', 'a', 'ra'), chunk('added', undefined, 'x'), chunk('modified', 'b', 'rb')];
+    const chunks = [
+      chunk('modified', 'a', 'ra'),
+      chunk('added', undefined, 'x'),
+      chunk('modified', 'b', 'rb'),
+    ];
     expect(findInsertAnchor(chunks, 1)).toEqual({ afterBlockId: 'a', beforeBlockId: null });
   });
 

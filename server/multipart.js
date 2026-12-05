@@ -70,7 +70,12 @@ export function parseMultipart(body, contentType) {
     const next = body.indexOf(delimiter, dataStart);
     if (next < 0) break;
     const dataEnd = next - 2 >= dataStart ? next - 2 : dataStart;
-    parts.push(buildPart(body.subarray(headerStart, headerEnd).toString('utf8'), body.subarray(dataStart, dataEnd)));
+    parts.push(
+      buildPart(
+        body.subarray(headerStart, headerEnd).toString('utf8'),
+        body.subarray(dataStart, dataEnd),
+      ),
+    );
     cursor = next;
   }
 

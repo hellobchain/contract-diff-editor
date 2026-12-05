@@ -92,9 +92,7 @@ describe('createDiffApi.compare', () => {
   it('throws the backend error message on failure', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(JSON.stringify({ error: '说明性错误' }), { status: 503 }),
-      ),
+      vi.fn(async () => new Response(JSON.stringify({ error: '说明性错误' }), { status: 503 })),
     );
     const api = createDiffApi({ base: 'http://diff.example.com' });
     await expect(api.compare(new Uint8Array([1]), new Uint8Array([2]), {})).rejects.toThrow(

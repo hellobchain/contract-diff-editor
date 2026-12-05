@@ -11,6 +11,7 @@
 现役 `mountApp(root, options)`（`src/app/app.js`）把整个比对应用挂进一个 `div`，`options` 仅有 `lang / persistLang / recordId`，**没有对外读写能力**。宿主要在其上叠加"风险点定位 + 点击双屏联动 + 修订痕迹 + 范本审查"，必须让编辑器从「自包含黑盒应用」演进为「可嵌入、可驱动、可查询」的组件。
 
 **约定总原则：**
+
 - 宿主负责「业务与规则」：范本风险清单、审查结果、风险点 → blockId 的映射。
 - 编辑器负责「文档与差异」：双屏渲染、diff 计算、修订痕迹、滚动同步、段落级定位。
 - 双方通过**明确的 API + 事件**通信，编辑器**不感知**任何合同风险概念。
@@ -30,10 +31,10 @@
 **目标 API：**
 
 ```js
-const editor = mountApp(root, options)
+const editor = mountApp(root, options);
 
 // 新增：查询当前 diff 状态（宿主轮询或响应重建后使用）
-editor.getDiffState()
+editor.getDiffState();
 /**
  * 返回
  * {
@@ -46,7 +47,7 @@ editor.getDiffState()
  */
 
 // 新增：订阅编辑器关键事件
-editor.on(event, fn)
+editor.on(event, fn);
 ```
 
 **验收**：宿主能可靠拿到「某段落 blockId 在左/右是否属于 diff 块、其差异类型」，并且 `leftToRight` / `rightToLeft` 双向映射与 diff/engine 中 `computeDiff` 的返回一致。
@@ -85,6 +86,7 @@ editor.locateByBlockId(blockId, { side = 'left' })
 **改哪里**：`src/app/app.js` — 挂载逻辑。
 
 **目标行为：**
+
 - 挂载时创建**独立子节点**追加到 root，不 `replaceChildren` 清空 root。
 - 提供 `editor.mount(root)` 显式挂载，区别于 `mountApp`（保留向后兼容，`mountApp` 内部仍调用 `editor.mount`）。
 - 提供 `editor.destroy()` 完整清理（已有，需保证能多次调用/重复挂载不泄漏）。
@@ -101,21 +103,21 @@ editor.locateByBlockId(blockId, { side = 'left' })
 
 **关键事件（建议命名）**
 
-| 事件 | 时机 | 载荷 |
-|---|---|---|
-| `ready` | 左右编辑器均可编辑 | `{ left, right }` |
-| `diff` | diff 重算完成 | `getDiffState()` 返回结构 |
-| `click-block` | 用户点某段 | `{ leftBlockId, rightBlockId, side }` |
-| `scroll-stop` | 滚动停止（节流后） | 对侧需同步定位时的参考 |
-| `locate` | 收到定位命令后 | `{ leftBlockId, rightBlockId, side }` |
-| `destroy` | 即将销毁 | — |
+| 事件          | 时机               | 载荷                                  |
+| ------------- | ------------------ | ------------------------------------- |
+| `ready`       | 左右编辑器均可编辑 | `{ left, right }`                     |
+| `diff`        | diff 重算完成      | `getDiffState()` 返回结构             |
+| `click-block` | 用户点某段         | `{ leftBlockId, rightBlockId, side }` |
+| `scroll-stop` | 滚动停止（节流后） | 对侧需同步定位时的参考                |
+| `locate`      | 收到定位命令后     | `{ leftBlockId, rightBlockId, side }` |
+| `destroy`     | 即将销毁           | —                                     |
 
 **API 形状**：
 
 ```js
-editor.on('diff', handler)
-editor.off('diff', handler)   // 可选
-editor.emit('locate', data)    // 供宿主反向触发，或宿主直接调 editor.locateByBlockId
+editor.on('diff', handler);
+editor.off('diff', handler); // 可选
+editor.emit('locate', data); // 供宿主反向触发，或宿主直接调 editor.locateByBlockId
 ```
 
 **验收**：宿主订阅 `diff`/`ready` 后，无需轮询即可获取最新状态并触发联动；事件 handler 在 `destroy` 后不再触发。
@@ -129,6 +131,7 @@ editor.emit('locate', data)    // 供宿主反向触发，或宿主直接调 edi
 **改哪里**：`src/styles.css`、`src/page.css`。
 
 **验收标准：**
+
 - 编辑器根容器使用唯一前缀类（如 `.cd-app`），内部所有选择器均在该前缀下（或 scoped）。
 - 颜色/字号/间距抽为 CSS 变量（`--cd-*`），由宿主可覆盖。
 - 在宿主 Element UI 页面中挂载后，Modal/Table/Dialog 等宿主样式不被编辑器污染，反之亦然。
@@ -145,8 +148,8 @@ editor.emit('locate', data)    // 供宿主反向触发，或宿主直接调 edi
 
 ```js
 editor.setRiskAnnotations({
-  [blockId]: [{ level: 'high'|'medium'|'low', title: string }]
-})
+  [blockId]: [{ level: 'high' | 'medium' | 'low', title: string }],
+});
 ```
 
 **不是必须**：默认建议宿主用自绘覆盖层，编辑器只负责 diff + 定位，风险由宿主在编辑器之上叠加。
@@ -155,15 +158,15 @@ editor.setRiskAnnotations({
 
 ## 三、宿主侧职责划分（供参照，不属本次改造）
 
-| 能力 | 归属 |
-|---|---|
-| 双屏 diff 渲染 | 编辑器 |
-| 修订痕迹（track changes）生成/展示 | 编辑器 |
-| 滚动联动 | 编辑器 |
-| 通用"跳转定位段" | 编辑器（P0-2） |
-| 范本风险清单 / 审查规则命中的段落 | 宿主（复用现有审查规则，如 reviewV2 `checklist_hits`） |
-| 「风险点 blockId → 双屏定位」映射桥 | 宿主 |
-| 风险角标/清单浮层渲染 | 宿主（覆盖层优先） |
+| 能力                                | 归属                                                   |
+| ----------------------------------- | ------------------------------------------------------ |
+| 双屏 diff 渲染                      | 编辑器                                                 |
+| 修订痕迹（track changes）生成/展示  | 编辑器                                                 |
+| 滚动联动                            | 编辑器                                                 |
+| 通用"跳转定位段"                    | 编辑器（P0-2）                                         |
+| 范本风险清单 / 审查规则命中的段落   | 宿主（复用现有审查规则，如 reviewV2 `checklist_hits`） |
+| 「风险点 blockId → 双屏定位」映射桥 | 宿主                                                   |
+| 风险角标/清单浮层渲染               | 宿主（覆盖层优先）                                     |
 
 ---
 
@@ -179,4 +182,4 @@ editor.setRiskAnnotations({
 
 ---
 
-*由 AI 生成：基于对 `D:\code\other` 源码（mountApp、diff/engine、diff/locate、diff/scrollSync、app/pane 等）的实际核查。*
+_由 AI 生成：基于对 `D:\code\other` 源码（mountApp、diff/engine、diff/locate、diff/scrollSync、app/pane 等）的实际核查。_

@@ -110,7 +110,10 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.1s ease;
 }
 
 .app .file-button:hover {
@@ -144,7 +147,9 @@
   color: #cbd5e1;
   font-size: 12px;
   padding: 7px 10px;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
 .app .lang-btn:hover:not(:disabled) {
@@ -171,8 +176,12 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease,
-    box-shadow 0.15s ease, transform 0.1s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.1s ease;
 }
 
 .app button:hover:not(:disabled) {
@@ -364,7 +373,9 @@
   font-size: 12.5px;
   color: var(--ink);
   background: var(--panel);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .app .company-input:focus {
@@ -633,8 +644,7 @@
   text-align: center;
   padding: 0 32px;
   background:
-    radial-gradient(circle at 50% 42%, rgba(47, 107, 79, 0.05), transparent 62%),
-    var(--panel);
+    radial-gradient(circle at 50% 42%, rgba(47, 107, 79, 0.05), transparent 62%), var(--panel);
 }
 
 .app .pane-empty__inner {
@@ -673,7 +683,9 @@
   height: 3px;
   border-radius: 2px;
   background: #d7dce4;
-  box-shadow: 0 8px 0 #d7dce4, 0 16px 0 #d7dce4;
+  box-shadow:
+    0 8px 0 #d7dce4,
+    0 16px 0 #d7dce4;
 }
 
 .app .pane-empty__doc--back {
@@ -1070,8 +1082,12 @@
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease,
-    box-shadow 0.15s ease, transform 0.1s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.1s ease;
 }
 
 .page button:hover:not(:disabled) {
@@ -1195,7 +1211,9 @@
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .page-head__action:hover {
@@ -1213,8 +1231,7 @@
   gap: 20px;
   background:
     radial-gradient(1000px 480px at 50% -12%, rgba(47, 107, 79, 0.12), transparent 62%),
-    radial-gradient(700px 360px at 88% 110%, rgba(176, 141, 62, 0.1), transparent 60%),
-    var(--bg);
+    radial-gradient(700px 360px at 88% 110%, rgba(176, 141, 62, 0.1), transparent 60%), var(--bg);
 }
 
 .upload-card {
@@ -1287,7 +1304,10 @@
   background: var(--panel-soft);
   cursor: pointer;
   text-align: center;
-  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease,
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease,
+    box-shadow 0.18s ease,
     transform 0.12s ease;
 }
 
@@ -1320,7 +1340,9 @@
   color: var(--accent);
   box-shadow: var(--shadow-sm);
   margin-bottom: 4px;
-  transition: transform 0.18s ease, background 0.18s ease;
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease;
 }
 
 .upload-field:hover .upload-field__icon,
@@ -1420,7 +1442,10 @@
   background: var(--grad-brand);
   border: 0;
   box-shadow: 0 6px 16px rgba(28, 58, 44, 0.35);
-  transition: transform 0.12s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.15s ease,
+    opacity 0.15s ease;
 }
 
 .page button.upload-submit {
@@ -1695,7 +1720,9 @@
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .compare-back:hover {

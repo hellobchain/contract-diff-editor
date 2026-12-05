@@ -23,11 +23,7 @@ export function findDateSpans(text) {
   return spans;
 }
 
-export function isWithinSpans(
-  spans,
-  start,
-  length,
-) {
+export function isWithinSpans(spans, start, length) {
   if (length <= 0) return false;
   const end = start + length;
   return spans.some((span) => start >= span.start && end <= span.end);

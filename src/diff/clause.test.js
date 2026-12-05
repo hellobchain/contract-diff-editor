@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildSections, clauseHeadingKey, hashText, looksLikeHeading, sectionBaseKey } from './clause.js';
+import {
+  buildSections,
+  clauseHeadingKey,
+  hashText,
+  looksLikeHeading,
+  sectionBaseKey,
+} from './clause.js';
 
 const para = (blockId, text, index) => ({
   blockId,
@@ -42,7 +48,9 @@ describe('looksLikeHeading', () => {
 
   it('rejects sentences and long text', () => {
     expect(looksLikeHeading('甲方应在三十日内完成付款。')).toBe(false);
-    expect(looksLikeHeading('双方确认，本协议自签署之日起生效，任何一方不得单方解除。')).toBe(false);
+    expect(looksLikeHeading('双方确认，本协议自签署之日起生效，任何一方不得单方解除。')).toBe(
+      false,
+    );
   });
 });
 
@@ -66,10 +74,7 @@ describe('buildSections', () => {
   });
 
   it('suffixes duplicate headings', () => {
-    const sections = buildSections([
-      para('a', '第一条 定义', 0),
-      para('b', '第一条 定义', 1),
-    ]);
+    const sections = buildSections([para('a', '第一条 定义', 0), para('b', '第一条 定义', 1)]);
     expect(sections.map((section) => section.key)).toEqual(['条:一', '条:一~1']);
     expect(sectionBaseKey(sections[1].key)).toBe('条:一');
   });
@@ -86,10 +91,7 @@ describe('buildSections', () => {
   });
 
   it('uses content-hash fallback for heading-like paragraphs', () => {
-    const sections = buildSections([
-      para('x', '保密条款', 0),
-      para('y', '双方应保守秘密。', 1),
-    ]);
+    const sections = buildSections([para('x', '保密条款', 0), para('y', '双方应保守秘密。', 1)]);
     expect(sections[0].key).toBe(`h:${hashText('保密条款')}`);
     expect(sections[0].paragraphs).toHaveLength(2);
   });

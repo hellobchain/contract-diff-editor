@@ -18,10 +18,7 @@ describe('textSimilarity', () => {
 
 describe('alignParagraphs', () => {
   it('pairs similar paragraphs and isolates insertions', () => {
-    const left = [
-      para('l1', '甲方应在 30 日内付款。', 0),
-      para('l2', '乙方应保守商业秘密。', 1),
-    ];
+    const left = [para('l1', '甲方应在 30 日内付款。', 0), para('l2', '乙方应保守商业秘密。', 1)];
     const right = [
       para('r1', '甲方应在 45 日内付款。', 0),
       para('r2', '新增：验收标准另行约定。', 1),
@@ -103,10 +100,7 @@ describe('pairSections', () => {
   });
 
   it('inserts right-only sections next to their nearest paired neighbour', () => {
-    const left = buildSections([
-      para('l-h1', '第一条 定义', 0),
-      para('l-h2', '第二条 付款', 1),
-    ]);
+    const left = buildSections([para('l-h1', '第一条 定义', 0), para('l-h2', '第二条 付款', 1)]);
     const right = buildSections([
       para('r-h1', '第一条 定义', 0),
       para('r-h2', '第二条 付款', 1),

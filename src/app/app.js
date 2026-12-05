@@ -217,10 +217,7 @@ export function mountApp(root, options = {}) {
   // set (compare page), otherwise from the current-session store.
   let disposed = false;
   const restoreDocuments = async () => {
-    const restoreSide = async (
-      side,
-      doc,
-    ) => {
+    const restoreSide = async (side, doc) => {
       const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
         import('../docx/review'),
         import('../docx/format'),
@@ -310,8 +307,7 @@ export function mountApp(root, options = {}) {
     const side = options.side ?? 'left';
     const result = ctx.state.diff;
     const leftBlockId = side === 'left' ? blockId : (result?.rightToLeft.get(blockId) ?? null);
-    const rightBlockId =
-      side === 'right' ? blockId : (result?.leftToRight.get(blockId) ?? null);
+    const rightBlockId = side === 'right' ? blockId : (result?.leftToRight.get(blockId) ?? null);
 
     if (ctx.state.leftEditor) {
       actions.scrollToBlock('left', leftBlockId);

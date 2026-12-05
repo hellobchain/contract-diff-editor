@@ -7,7 +7,11 @@ const BLOCK_PREFIX = '/word/document.xml#0';
 function buildContract({ clauses, perClause, revised, headings }) {
   const paragraphs = [];
   const push = (text) => {
-    paragraphs.push({ blockId: `${BLOCK_PREFIX}.${paragraphs.length}`, text, index: paragraphs.length });
+    paragraphs.push({
+      blockId: `${BLOCK_PREFIX}.${paragraphs.length}`,
+      text,
+      index: paragraphs.length,
+    });
   };
 
   push('大型采购合同（性能测试）');

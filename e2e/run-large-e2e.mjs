@@ -43,9 +43,8 @@ try {
       if (!diff || diff.chunks.length === 0) return false;
       if (document.querySelectorAll('.pane-badge--ready').length !== 2) return false;
       const bodyCount = (editor) =>
-        editor
-          .getParagraphs()
-          .filter((para) => para.blockId.startsWith('/word/document.xml#')).length;
+        editor.getParagraphs().filter((para) => para.blockId.startsWith('/word/document.xml#'))
+          .length;
       return bodyCount(window.__cd.left) >= min && bodyCount(window.__cd.right) >= min;
     },
     MIN_PARAGRAPHS,
@@ -56,7 +55,8 @@ try {
 
   const state = await page.evaluate(() => {
     const bodyCount = (editor) =>
-      editor.getParagraphs().filter((para) => para.blockId.startsWith('/word/document.xml#')).length;
+      editor.getParagraphs().filter((para) => para.blockId.startsWith('/word/document.xml#'))
+        .length;
     return {
       stats: window.__cd.diff.stats,
       paragraphs: { left: bodyCount(window.__cd.left), right: bodyCount(window.__cd.right) },
@@ -107,7 +107,9 @@ try {
 }
 
 for (const result of checks) {
-  console.log(`${result.ok ? 'PASS' : 'FAIL'} ${result.name}${result.detail ? ` :: ${result.detail}` : ''}`);
+  console.log(
+    `${result.ok ? 'PASS' : 'FAIL'} ${result.name}${result.detail ? ` :: ${result.detail}` : ''}`,
+  );
 }
 const failed = checks.filter((result) => !result.ok);
 if (failure) {

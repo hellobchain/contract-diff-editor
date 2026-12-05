@@ -19,8 +19,7 @@ export function createScrollSync(ctx) {
     state.syncEnabled = false;
   };
 
-  const scrollContainerOf = (side) =>
-    findScrollContainer(runtime.paneEls[side]);
+  const scrollContainerOf = (side) => findScrollContainer(runtime.paneEls[side]);
 
   const rebind = () => {
     unbind();

@@ -9,7 +9,7 @@ function ruleControl(name, handlers) {
   const input = h('input', {
     attrs: { type: 'checkbox' },
     on: {
-      change: (event) => handlers.onRule(name, (event.currentTarget).checked),
+      change: (event) => handlers.onRule(name, event.currentTarget.checked),
     },
   });
   const label = h('label', { children: [input, text] });
@@ -20,14 +20,14 @@ export function createShell(ctx, handlers) {
   const title = h('h1');
   const subtitle = h('p');
 
-  const exportButtons = (['left', 'right']).map((side) => ({
+  const exportButtons = ['left', 'right'].map((side) => ({
     side,
     button: h('button', {
       class: 'primary',
       on: { click: () => handlers.onExport(side) },
     }),
   }));
-  const exportRevButtons = (['left', 'right']).map((side) => ({
+  const exportRevButtons = ['left', 'right'].map((side) => ({
     side,
     button: h('button', {
       class: 'primary',
@@ -102,7 +102,7 @@ export function createShell(ctx, handlers) {
   const companyInput = h('input', {
     class: 'company-input',
     on: {
-      input: (event) => handlers.onCompany((event.currentTarget).value),
+      input: (event) => handlers.onCompany(event.currentTarget.value),
     },
   });
   const storyControl = ruleControl('headersFooters', handlers);
@@ -149,7 +149,7 @@ export function createShell(ctx, handlers) {
 
   const detailHost = h('div');
 
-  const tabButtons = (['left', 'right']).map((side) => ({
+  const tabButtons = ['left', 'right'].map((side) => ({
     side,
     button: h('button', { on: { click: () => handlers.onSwitchPane(side) } }),
   }));
@@ -170,10 +170,17 @@ export function createShell(ctx, handlers) {
 
   const root = h('div', {
     class: 'app',
-    children: [header, toolbar, detailHost, tabsGroup, panes, h('footer', {
-      class: 'status-bar',
-      children: [statusMessage, statusMeta],
-    })],
+    children: [
+      header,
+      toolbar,
+      detailHost,
+      tabsGroup,
+      panes,
+      h('footer', {
+        class: 'status-bar',
+        children: [statusMessage, statusMeta],
+      }),
+    ],
   });
 
   const shell = { root, panes, fallback, detailHost, render: () => {} };
@@ -292,13 +299,19 @@ export function createShell(ctx, handlers) {
               chunk.left
                 ? h('span', {
                     class: 'detail-left',
-                    children: [h('em', { text: t('detail.left') }), ` ${snippet(chunk.left.text, t)}`],
+                    children: [
+                      h('em', { text: t('detail.left') }),
+                      ` ${snippet(chunk.left.text, t)}`,
+                    ],
                   })
                 : null,
               chunk.right
                 ? h('span', {
                     class: 'detail-right',
-                    children: [h('em', { text: t('detail.right') }), ` ${snippet(chunk.right.text, t)}`],
+                    children: [
+                      h('em', { text: t('detail.right') }),
+                      ` ${snippet(chunk.right.text, t)}`,
+                    ],
                   })
                 : null,
               chunk.formatChanged

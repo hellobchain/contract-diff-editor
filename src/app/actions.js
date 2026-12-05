@@ -517,10 +517,7 @@ export function createActions(ctx, sync) {
     await hooks.loadDocument(side, bytes);
   };
 
-  const handleExport = async (
-    side,
-    options,
-  ) => {
+  const handleExport = async (side, options) => {
     const editor = side === 'left' ? state.leftEditor : state.rightEditor;
     const name = side === 'left' ? state.leftName : state.rightName;
     if (!editor) {
@@ -658,7 +655,9 @@ export function createActions(ctx, sync) {
       text: t('msg.reviewStep', {
         index: String(next + 1),
         total: String(count),
-        kind: t(entry.kind === 'ins' || entry.kind === 'moveTo' ? 'pane.revInsert' : 'pane.revDelete'),
+        kind: t(
+          entry.kind === 'ins' || entry.kind === 'moveTo' ? 'pane.revInsert' : 'pane.revDelete',
+        ),
         text: entry.text || t('pane.revEmpty'),
       }),
     };
@@ -720,10 +719,9 @@ export function createActions(ctx, sync) {
         return;
       }
       await reloadSide(side, outcome.bytes.slice().buffer);
-      state.statusMessage = msg(
-        action === 'accept' ? 'msg.reviewAccepted' : 'msg.reviewRejected',
-        { count: String(outcome.removed) },
-      );
+      state.statusMessage = msg(action === 'accept' ? 'msg.reviewAccepted' : 'msg.reviewRejected', {
+        count: String(outcome.removed),
+      });
     } catch (error) {
       state.statusMessage = msg('msg.reviewResolveFailed', {
         error: error instanceof Error ? error.message : String(error),
@@ -869,10 +867,8 @@ export function createActions(ctx, sync) {
     const blockId = pressed?.side === side ? pressed.blockId : blockIdAtPoint(side, event);
     if (!blockId) return;
     const index = findChunkIndexByBlockId(result?.chunks ?? [], side, blockId);
-    const leftBlockId =
-      side === 'left' ? blockId : (result?.rightToLeft.get(blockId) ?? null);
-    const rightBlockId =
-      side === 'right' ? blockId : (result?.leftToRight.get(blockId) ?? null);
+    const leftBlockId = side === 'left' ? blockId : (result?.rightToLeft.get(blockId) ?? null);
+    const rightBlockId = side === 'right' ? blockId : (result?.leftToRight.get(blockId) ?? null);
     hooks.onClickBlock?.({ leftBlockId, rightBlockId, side });
     if (result && index >= 0) {
       goTo(index, side);

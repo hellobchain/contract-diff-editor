@@ -20,19 +20,11 @@ function chunkId(kind, left, right) {
   ].join(':');
 }
 
-function formatEntry(
-  formats,
-  side,
-  para,
-) {
+function formatEntry(formats, side, para) {
   return formats?.[side].get(para.blockId);
 }
 
-function pairFormatSummary(
-  formats,
-  left,
-  right,
-) {
+function pairFormatSummary(formats, left, right) {
   if (!formats) return null;
   const leftFormat = formatEntry(formats, 'left', left);
   const rightFormat = formatEntry(formats, 'right', right);
@@ -45,14 +37,7 @@ function pairFormatSummary(
  * addition with identical text. Match those up so movement is not reported as
  * content loss, unless the formatting changed along the way.
  */
-function dropMovedParagraphs(
-  chunks,
-  groups,
-  rules,
-  formats,
-  leftToRight,
-  rightToLeft,
-) {
+function dropMovedParagraphs(chunks, groups, rules, formats, leftToRight, rightToLeft) {
   const consumed = new Set();
   const removed = new Set();
   const additions = chunks.filter(
@@ -89,12 +74,7 @@ function dropMovedParagraphs(
   groups.splice(0, groups.length, ...keptGroups);
 }
 
-export function computeDiff(
-  leftParagraphs,
-  rightParagraphs,
-  rules = DEFAULT_RULES,
-  formats,
-) {
+export function computeDiff(leftParagraphs, rightParagraphs, rules = DEFAULT_RULES, formats) {
   const leftSections = buildSections(leftParagraphs);
   const rightSections = buildSections(rightParagraphs);
   const sectionPairs = pairSections(leftSections, rightSections, rules);
@@ -149,9 +129,7 @@ export function computeDiff(
             id: chunkId('del', step.left, undefined),
             kind: 'deleted',
             left: step.left,
-            leftRanges: step.left.text.length
-              ? [{ start: 0, length: step.left.text.length }]
-              : [],
+            leftRanges: step.left.text.length ? [{ start: 0, length: step.left.text.length }] : [],
             rightRanges: [],
             leftSensitive: [],
             rightSensitive: [],
@@ -296,9 +274,7 @@ export function computeScopedDiff(
   return mergeDiffs(results);
 }
 
-export function toParaInfos(
-  paragraphs,
-) {
+export function toParaInfos(paragraphs) {
   return paragraphs.map((para, index) => ({
     blockId: para.blockId,
     text: para.acceptedText ?? para.text,

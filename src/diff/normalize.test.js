@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { DATE_PATTERN, DEFAULT_RULES, isOnlyDates, normalizeText, replaceCompanyNames, textsEqual, toHalfwidth } from './normalize.js';
+import {
+  DATE_PATTERN,
+  DEFAULT_RULES,
+  isOnlyDates,
+  normalizeText,
+  replaceCompanyNames,
+  textsEqual,
+  toHalfwidth,
+} from './normalize.js';
 
 const rules = (overrides) => ({
   ...DEFAULT_RULES,

@@ -95,7 +95,10 @@ export async function convertDocToDocx(input, fileName) {
     return output;
   } catch (error) {
     if (error instanceof ConvertError) throw error;
-    throw new ConvertError(422, `文档转换失败：${error instanceof Error ? error.message : String(error)}`);
+    throw new ConvertError(
+      422,
+      `文档转换失败：${error instanceof Error ? error.message : String(error)}`,
+    );
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }

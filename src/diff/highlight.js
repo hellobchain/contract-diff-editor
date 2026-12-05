@@ -47,36 +47,19 @@ function paragraphTextsByBlock(editor) {
  * offsets count in the model `text`. Map one accepted range onto the model, splitting
  * it when a tracked deletion or hidden text sits inside the range.
  */
-function acceptedRange(
-  paragraph,
-  range,
-  description,
-) {
+function acceptedRange(paragraph, range, description) {
   if (!paragraph || range.length <= 0 || range.start < 0) return [];
   if (range.start + range.length > paragraph.acceptedText.length) return [];
   const mapped = acceptedTextRanges(paragraph, range.start, range.start + range.length);
   return description ? mapped.map((item) => ({ ...item, description })) : mapped;
 }
 
-function fullAcceptedRange(
-  paragraph,
-  description,
-) {
+function fullAcceptedRange(paragraph, description) {
   if (!paragraph) return [];
-  return acceptedRange(
-    paragraph,
-    { start: 0, length: paragraph.acceptedText.length },
-    description,
-  );
+  return acceptedRange(paragraph, { start: 0, length: paragraph.acceptedText.length }, description);
 }
 
-function collectSide(
-  sets,
-  chunk,
-  side,
-  active,
-  paragraphs,
-) {
+function collectSide(sets, chunk, side, active, paragraphs) {
   const para = side === 'left' ? chunk.left : chunk.right;
   if (!para) return;
   const paragraph = paragraphs.get(para.blockId);
@@ -147,12 +130,7 @@ function applySets(editor, sets, additions) {
   });
 }
 
-export function applyDiffHighlights(
-  left,
-  right,
-  result,
-  activeChunkId,
-) {
+export function applyDiffHighlights(left, right, result, activeChunkId) {
   const leftSets = emptySets();
   const rightSets = emptySets();
   const leftParagraphs = paragraphTextsByBlock(left);

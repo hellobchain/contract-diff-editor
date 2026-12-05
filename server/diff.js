@@ -12,8 +12,7 @@ function asBoolean(value, fallback) {
 
 /** Unknown keys are ignored and missing keys fall back to the UI defaults. */
 export function parseRules(raw) {
-  const source =
-    typeof raw === 'object' && raw !== null ? (raw) : {};
+  const source = typeof raw === 'object' && raw !== null ? raw : {};
   const keywords = Array.isArray(source.companyKeywords)
     ? source.companyKeywords.filter((word) => typeof word === 'string')
     : [];

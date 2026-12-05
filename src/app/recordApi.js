@@ -42,13 +42,13 @@ export function createRecordApi(options = {}) {
       }
       throw new Error(message);
     }
-    return (await response.json());
+    return await response.json();
   };
 
   const list = async () => {
     const response = await fetch(recordsUrl(), { headers });
     if (!response.ok) return [];
-    return (await response.json());
+    return await response.json();
   };
 
   const load = async (id) => {

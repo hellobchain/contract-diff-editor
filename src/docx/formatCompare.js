@@ -58,10 +58,7 @@ const RUN_ASPECTS = [
   { key: 'fmt.vertical', value: (run) => run.verticalAlign ?? '' },
 ];
 
-export function compareParagraphFormat(
-  left,
-  right,
-) {
+export function compareParagraphFormat(left, right) {
   if (paragraphFormatsEqual(left, right)) return null;
   const aspects = [];
   if (left.styleId !== right.styleId) aspects.push(t('fmt.style'));
@@ -74,10 +71,7 @@ export function compareParagraphFormat(
     aspects.push(t('fmt.indent'));
   }
   if (left.lineSpacing !== right.lineSpacing) aspects.push(t('fmt.lineSpacing'));
-  if (
-    left.spacingBefore !== right.spacingBefore ||
-    left.spacingAfter !== right.spacingAfter
-  ) {
+  if (left.spacingBefore !== right.spacingBefore || left.spacingAfter !== right.spacingAfter) {
     aspects.push(t('fmt.spacing'));
   }
   if (left.numbering !== right.numbering) aspects.push(t('fmt.numbering'));

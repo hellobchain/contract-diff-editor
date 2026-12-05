@@ -4,7 +4,10 @@ import { toPlainDiffState } from './diffState.js';
 const sample = () => ({
   chunks: [{ id: 'a', kind: 'modified', left: { blockId: 'L1' }, right: { blockId: 'R1' } }],
   groups: [{ chunks: [] }],
-  leftToRight: new Map([['L1', 'R1'], ['L2', 'R2']]),
+  leftToRight: new Map([
+    ['L1', 'R1'],
+    ['L2', 'R2'],
+  ]),
   rightToLeft: new Map([['R1', 'L1']]),
   stats: { modified: 1, added: 0, deleted: 0, formatted: 0, total: 1, groups: 1 },
 });

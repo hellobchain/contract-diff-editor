@@ -3,7 +3,14 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readZip } from '@docx-editor.dev/core/store';
-import { documentHasTrackedChanges, inspectReview, listRevisions, rejectRevisions, resolveRevisionById, stripRevisions } from './review.js';
+import {
+  documentHasTrackedChanges,
+  inspectReview,
+  listRevisions,
+  rejectRevisions,
+  resolveRevisionById,
+  stripRevisions,
+} from './review.js';
 
 function sample(name) {
   return new Uint8Array(readFileSync(path.resolve(process.cwd(), 'samples', name)));

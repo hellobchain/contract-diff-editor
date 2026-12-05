@@ -21,12 +21,7 @@ const run = (overrides = {}) => ({
   ...overrides,
 });
 
-const format = (
-  blockId,
-  text,
-  runs,
-  styleId = null,
-) => ({
+const format = (blockId, text, runs, styleId = null) => ({
   blockId,
   text,
   runs,
@@ -100,9 +95,7 @@ describe('computeDiff', () => {
 
   it('produces stable chunk ids', () => {
     const again = computeDiff(leftParas, rightParas, DEFAULT_RULES);
-    expect(again.chunks.map((chunk) => chunk.id)).toEqual(
-      result.chunks.map((chunk) => chunk.id),
-    );
+    expect(again.chunks.map((chunk) => chunk.id)).toEqual(result.chunks.map((chunk) => chunk.id));
   });
 
   it('collapses whitespace-only differences', () => {
@@ -174,12 +167,8 @@ describe('computeDiff', () => {
 
   it('reports format-only changes when format maps are provided', () => {
     const formats = {
-      left: new Map([
-        ['a', format('a', '特别约定', [run({ sizePt: 11 })])],
-      ]),
-      right: new Map([
-        ['b', format('b', '特别约定', [run({ bold: true, sizePt: 13 })])],
-      ]),
+      left: new Map([['a', format('a', '特别约定', [run({ sizePt: 11 })])]]),
+      right: new Map([['b', format('b', '特别约定', [run({ bold: true, sizePt: 13 })])]]),
     };
     const res = computeDiff(
       [para('a', '特别约定', 0)],

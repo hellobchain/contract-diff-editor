@@ -8,14 +8,14 @@ services:
       args:
         # Set WITH_CONVERT=false to skip LibreOffice + CJK fonts when a third-party
         # service handles /api/convert-docx (smaller image).
-        WITH_CONVERT: "${WITH_CONVERT:-true}"
+        WITH_CONVERT: '${WITH_CONVERT:-true}'
     image: contract-diff-editor:latest
     container_name: contract-diff-editor
     ports:
-      - "${APP_PORT:-8080}:80"
+      - '${APP_PORT:-8080}:80'
     environment:
       APP_HOST: 0.0.0.0
-      APP_PORT: "80"
+      APP_PORT: '80'
       TASKS_DIR: /app/tasks
       DOCS_DIR: /app/docs
     volumes:
@@ -25,9 +25,9 @@ services:
     healthcheck:
       test:
         [
-          "CMD",
-          "node",
-          "-e",
+          'CMD',
+          'node',
+          '-e',
           "fetch('http://127.0.0.1:80/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
       interval: 30s

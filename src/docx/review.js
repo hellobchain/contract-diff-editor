@@ -11,9 +11,7 @@ function isElement(node) {
 
 function isRevisionName(localName) {
   return (
-    REVISION_NAMES.has(localName) ||
-    STRUCTURAL_NAMES.has(localName) ||
-    localName.endsWith('Change')
+    REVISION_NAMES.has(localName) || STRUCTURAL_NAMES.has(localName) || localName.endsWith('Change')
   );
 }
 
@@ -99,12 +97,7 @@ function isWordElement(element) {
  * When `onlyId` is given, only the change with that `w:id` is resolved and everything else is
  * left untouched (used for single-change accept/reject).
  */
-function resolveChildren(
-  parent,
-  counters,
-  direction,
-  onlyId,
-) {
+function resolveChildren(parent, counters, direction, onlyId) {
   for (const child of Array.from(parent.children)) {
     if (!isWordElement(child)) {
       resolveChildren(child, counters, direction, onlyId);
@@ -167,11 +160,7 @@ function resolveChildren(
   }
 }
 
-function resolvePartMarkup(
-  xml,
-  direction,
-  onlyId,
-) {
+function resolvePartMarkup(xml, direction, onlyId) {
   const counters = { removed: 0, structural: 0 };
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length > 0 || !doc.documentElement) {
@@ -193,16 +182,17 @@ function resolvePartMarkup(
  * table-structure revisions are reduced to plain content and counted separately, because
  * their full accept semantics (merging paragraphs, dropping rows) are not modelled.
  */
-function resolveRevisions(
-  bytes,
-  direction,
-  onlyId,
-) {
+function resolveRevisions(bytes, direction, onlyId) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   try {
     const archive = readZip(data);
     if (!archive.ok) {
-      return { bytes: data, removed: 0, structural: 0, error: `无法解析 DOCX（${archive.reason}）` };
+      return {
+        bytes: data,
+        removed: 0,
+        structural: 0,
+        error: `无法解析 DOCX（${archive.reason}）`,
+      };
     }
     const entries = new Map(archive.entries);
     const encoder = new TextEncoder();
@@ -244,11 +234,7 @@ export function rejectRevisions(bytes) {
 }
 
 /** Accept or reject a single tracked change by its `w:id`. */
-export function resolveRevisionById(
-  bytes,
-  id,
-  direction,
-) {
+export function resolveRevisionById(bytes, id, direction) {
   return resolveRevisions(bytes, direction, id);
 }
 

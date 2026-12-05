@@ -40,7 +40,9 @@ for (const url of urls) {
   const gzipBytes = gzipSync(bytes).length;
   raw += bytes.length;
   gzip += gzipBytes;
-  console.log(`${url} ${(bytes.length / 1024).toFixed(1)} KiB / gzip ${(gzipBytes / 1024).toFixed(1)} KiB`);
+  console.log(
+    `${url} ${(bytes.length / 1024).toFixed(1)} KiB / gzip ${(gzipBytes / 1024).toFixed(1)} KiB`,
+  );
 }
 
 const assetsDir = path.join(distDir, 'assets');

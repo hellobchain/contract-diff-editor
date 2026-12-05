@@ -11,11 +11,7 @@ function markRanges(flags, ranges) {
  * sensitive stretches. Diff offsets are clamped to the text, so a stale range
  * after an edit cannot break rendering.
  */
-export function buildSegments(
-  text,
-  ranges,
-  sensitive,
-) {
+export function buildSegments(text, ranges, sensitive) {
   if (text.length === 0) return [];
   const changed = new Array(text.length).fill(false);
   const flagged = new Array(text.length).fill(false);

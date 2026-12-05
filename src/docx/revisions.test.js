@@ -26,7 +26,13 @@ describe('generateRevisions', () => {
     const edited = sample('complex-new.docx');
     const leftParas = toParaInfos(readParagraphs(original).paragraphs);
     const rightParas = toParaInfos(readParagraphs(edited).paragraphs);
-    const steps = alignParagraphs(leftParas, rightParas, { whitespace: true, fullwidth: true, dates: false, companyNames: false, companyKeywords: [] });
+    const steps = alignParagraphs(leftParas, rightParas, {
+      whitespace: true,
+      fullwidth: true,
+      dates: false,
+      companyNames: false,
+      companyKeywords: [],
+    });
     const outcome = generateRevisions(edited, original, steps, { author: 'Review' });
 
     expect(outcome.revisions).toBeGreaterThan(0);
@@ -39,7 +45,13 @@ describe('generateRevisions', () => {
     const bytes = sample('complex-old.docx');
     const leftParas = toParaInfos(readParagraphs(bytes).paragraphs);
     const rightParas = toParaInfos(readParagraphs(bytes).paragraphs);
-    const steps = alignParagraphs(leftParas, rightParas, { whitespace: true, fullwidth: true, dates: false, companyNames: false, companyKeywords: [] });
+    const steps = alignParagraphs(leftParas, rightParas, {
+      whitespace: true,
+      fullwidth: true,
+      dates: false,
+      companyNames: false,
+      companyKeywords: [],
+    });
     const outcome = generateRevisions(bytes, bytes, steps, { author: 'Review' });
 
     expect(outcome.revisions).toBe(0);

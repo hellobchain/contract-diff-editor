@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -124,8 +132,16 @@ try {
 
   // --- complex pair ---
   const complex = await runTask('complex-old.docx', 'complex-new.docx');
-  check('提交任务返回 201 与任务地址', complex.created.taskId && complex.created.statusUrl, JSON.stringify(complex.created));
-  check('任务最终状态为 succeeded', complex.state?.status === 'succeeded', JSON.stringify(complex.state));
+  check(
+    '提交任务返回 201 与任务地址',
+    complex.created.taskId && complex.created.statusUrl,
+    JSON.stringify(complex.created),
+  );
+  check(
+    '任务最终状态为 succeeded',
+    complex.state?.status === 'succeeded',
+    JSON.stringify(complex.state),
+  );
   const complexStats = complex.result?.stats;
   check(
     '统计：修改 8 / 新增 2 / 删除 2 / 格式 1',
@@ -202,7 +218,13 @@ try {
 
   // --- rules echo ---
   const ruled = await runTask('complex-old.docx', 'complex-new.docx', {
-    rules: { whitespace: false, fullwidth: false, dates: true, companyNames: true, companyKeywords: ['华信'] },
+    rules: {
+      whitespace: false,
+      fullwidth: false,
+      dates: true,
+      companyNames: true,
+      companyKeywords: ['华信'],
+    },
   });
   check(
     '忽略规则按请求生效并回显',
@@ -331,7 +353,10 @@ try {
   check('convert 非 multipart 返回 415', convertText.status === 415, String(convertText.status));
   const convertNoFile = new FormData();
   convertNoFile.append('name', 'x.doc');
-  const convertMissing = await fetch(`${BASE}/api/convert`, { method: 'POST', body: convertNoFile });
+  const convertMissing = await fetch(`${BASE}/api/convert`, {
+    method: 'POST',
+    body: convertNoFile,
+  });
   check('convert 缺文件返回 400', convertMissing.status === 400, String(convertMissing.status));
   const convertWrongExt = new FormData();
   convertWrongExt.append('file', filePart(SAMPLE('complex-old.docx')), 'a.docx');
@@ -340,7 +365,10 @@ try {
   // The E2E server has no LibreOffice, so a real .doc upload must fail with 503.
   const convertDoc = new FormData();
   convertDoc.append('file', filePart(SAMPLE('complex-old.docx')), 'legacy.doc');
-  const convertUnavailable = await fetch(`${BASE}/api/convert`, { method: 'POST', body: convertDoc });
+  const convertUnavailable = await fetch(`${BASE}/api/convert`, {
+    method: 'POST',
+    body: convertDoc,
+  });
   check(
     'convert 无 LibreOffice 返回 503',
     convertUnavailable.status === 503,
@@ -399,7 +427,9 @@ try {
   const indexBody = await index.text();
   check(
     '静态目录托管 index.html',
-    index.status === 200 && index.headers.get('content-type')?.includes('text/html') && indexBody.includes('spa'),
+    index.status === 200 &&
+      index.headers.get('content-type')?.includes('text/html') &&
+      indexBody.includes('spa'),
     `${index.status} ${index.headers.get('content-type')}`,
   );
   const fallback = await fetch(`${BASE}/some/client/route`);
@@ -421,7 +451,11 @@ try {
     `${wasm.status} ${wasm.headers.get('content-type')}`,
   );
 } catch (error) {
-  check('接口端到端流程未抛出异常', false, error instanceof Error ? error.stack ?? error.message : String(error));
+  check(
+    '接口端到端流程未抛出异常',
+    false,
+    error instanceof Error ? (error.stack ?? error.message) : String(error),
+  );
 } finally {
   server.kill('SIGTERM');
   await new Promise((resolve) => setTimeout(resolve, 500));

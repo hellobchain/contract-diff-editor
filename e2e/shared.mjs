@@ -42,30 +42,25 @@ export async function ensureDevServer() {
   // Start the Node backend first so the Vite proxy can forward /api to it. The backend
   // serves the document store that keeps uploaded docs across a refresh.
   const backendPort = Number(process.env.API_TARGET?.match(/:(\d+)/)?.[1] ?? 8080);
-  const backend = spawn(
-    process.execPath,
-    ['server/main.js'],
-    {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        APP_HOST: '127.0.0.1',
-        APP_PORT: String(backendPort),
-        DOCS_DIR: mkdtempSync(path.join(tmpdir(), 'cd-e2e-docs-')),
-      },
-      stdio: 'ignore',
+  const backend = spawn(process.execPath, ['server/main.js'], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      APP_HOST: '127.0.0.1',
+      APP_PORT: String(backendPort),
+      DOCS_DIR: mkdtempSync(path.join(tmpdir(), 'cd-e2e-docs-')),
     },
-  );
+    stdio: 'ignore',
+  });
   const backendDeadline = Date.now() + 30_000;
   while (Date.now() < backendDeadline) {
     if (await reachable(`http://127.0.0.1:${backendPort}/healthz`)) break;
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
-  const child = spawn(
-    process.execPath,
-    [viteBin, '--host', '127.0.0.1', '--port', '5173'],
-    { cwd: ROOT, stdio: 'ignore' },
-  );
+  const child = spawn(process.execPath, [viteBin, '--host', '127.0.0.1', '--port', '5173'], {
+    cwd: ROOT,
+    stdio: 'ignore',
+  });
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     if (await reachable(APP_URL)) {

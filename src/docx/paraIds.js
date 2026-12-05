@@ -5,10 +5,7 @@ const LOOKAHEAD = 8;
  * Maps paragraph `blockId`s (canonical anchors such as `/word/document.xml#0.0.5`)
  * to the `w14:paraId` identities that `scrollToAnchor` and document automation accept.
  */
-export function buildParaIdMap(
-  instance,
-  paragraphs = instance.getParagraphs(),
-) {
+export function buildParaIdMap(instance, paragraphs = instance.getParagraphs()) {
   const map = new Map();
   let summaries;
   try {

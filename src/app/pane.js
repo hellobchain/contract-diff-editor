@@ -83,7 +83,15 @@ export function createPaneHost(ctx) {
     });
     const revBar = h('div', {
       class: 'pane-rev-bar',
-      children: [revPrevEl, revCountEl, revNextEl, acceptRevEl, rejectRevEl, acceptAllRevEl, rejectAllRevEl],
+      children: [
+        revPrevEl,
+        revCountEl,
+        revNextEl,
+        acceptRevEl,
+        rejectRevEl,
+        acceptAllRevEl,
+        rejectAllRevEl,
+      ],
     });
     const emptyEl = h('div', {
       class: 'pane-empty',
@@ -115,8 +123,7 @@ export function createPaneHost(ctx) {
           attrs: { 'aria-hidden': 'true' },
           children: Array.from({ length: 9 }, (_unused, index) =>
             h('span', {
-              class:
-                (index + 1) % 3 === 0 ? 'skeleton-line skeleton-line--short' : 'skeleton-line',
+              class: (index + 1) % 3 === 0 ? 'skeleton-line skeleton-line--short' : 'skeleton-line',
             }),
           ),
         }),
@@ -136,7 +143,10 @@ export function createPaneHost(ctx) {
           class: 'pane-head',
           children: [
             h('div', { class: 'pane-title', children: [nameEl, fileEl, reviewEl] }),
-            h('div', { class: 'pane-tools', children: [modeEl, trackEl, autosaveEl, saveEl, dirtyEl, badgeEl] }),
+            h('div', {
+              class: 'pane-tools',
+              children: [modeEl, trackEl, autosaveEl, saveEl, dirtyEl, badgeEl],
+            }),
           ],
         }),
         revBar,
@@ -223,7 +233,10 @@ export function createPaneHost(ctx) {
     const meta = state.reviewMeta[side];
     const hasRevisions = Boolean(meta && meta.revisions > 0);
     const revIndex = state.reviewIndex[side];
-    setText(pane.revCountEl, t('pane.revCount', { index: String(revIndex + 1), total: String(meta?.revisions ?? 0) }));
+    setText(
+      pane.revCountEl,
+      t('pane.revCount', { index: String(revIndex + 1), total: String(meta?.revisions ?? 0) }),
+    );
     setDisabled(pane.revPrevEl, !hasRevisions || state.busy);
     setDisabled(pane.revNextEl, !hasRevisions || state.busy);
     setDisabled(pane.acceptRevEl, !hasRevisions || state.busy);

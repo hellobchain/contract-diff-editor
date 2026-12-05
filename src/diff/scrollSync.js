@@ -5,10 +5,7 @@ export function findScrollContainer(root) {
   return root.querySelector(SCROLL_CONTAINER_SELECTOR);
 }
 
-export function bindScrollSync(
-  left,
-  right,
-) {
+export function bindScrollSync(left, right) {
   let enabled = true;
   let locked = null;
   let unlockTimer = 0;

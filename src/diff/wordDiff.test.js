@@ -40,11 +40,7 @@ describe('diffParagraphs', () => {
   });
 
   it('keeps differences when the whitespace rule is off', () => {
-    const result = diffParagraphs(
-      '付款 期限',
-      '付款期限',
-      rules({ whitespace: false }),
-    );
+    const result = diffParagraphs('付款 期限', '付款期限', rules({ whitespace: false }));
     expect(result.kept).toBe(true);
   });
 

@@ -209,11 +209,7 @@ async function ensureDocx(docApi, file) {
   });
 }
 
-function h(
-  tag,
-  className,
-  children,
-) {
+function h(tag, className, children) {
   const el = document.createElement(tag);
   el.className = className;
   const list = Array.isArray(children) ? children : [children];
@@ -223,12 +219,7 @@ function h(
   return el;
 }
 
-function field(
-  label,
-  hint,
-  input,
-  name,
-) {
+function field(label, hint, input, name) {
   const icon = document.createElement('span');
   icon.className = 'upload-field__icon';
   icon.innerHTML = ICON_UPLOAD;

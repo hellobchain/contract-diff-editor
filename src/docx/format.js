@@ -66,17 +66,17 @@ function readRunFormat(run) {
   const szValue = sz ? Number(attr(sz, 'val')) : NaN;
   const fonts = rPr ? child(rPr, 'rFonts') : null;
   const font = fonts
-    ? attr(fonts, 'ascii') ??
+    ? (attr(fonts, 'ascii') ??
       attr(fonts, 'hAnsi') ??
       attr(fonts, 'eastAsia') ??
       attr(fonts, 'asciiTheme') ??
       attr(fonts, 'hAnsiTheme') ??
-      attr(fonts, 'eastAsiaTheme')
+      attr(fonts, 'eastAsiaTheme'))
     : null;
   const u = rPr ? child(rPr, 'u') : null;
   const uVal = u ? attr(u, 'val') : null;
   const color = rPr ? child(rPr, 'color') : null;
-  const colorValue = color ? attr(color, 'val') ?? attr(color, 'themeColor') : null;
+  const colorValue = color ? (attr(color, 'val') ?? attr(color, 'themeColor')) : null;
   const highlight = rPr ? attr(child(rPr, 'highlight'), 'val') : null;
   const vertical = rPr ? attr(child(rPr, 'vertAlign'), 'val') : null;
   return {
@@ -135,7 +135,7 @@ function resolvePath(root, segments) {
   for (const segment of segments) {
     const index = Number(segment);
     const list = elements(node);
-    node = Number.isInteger(index) ? list[index] ?? null : null;
+    node = Number.isInteger(index) ? (list[index] ?? null) : null;
     if (!node) return null;
   }
   return node;

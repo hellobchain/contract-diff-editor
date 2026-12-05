@@ -2,10 +2,7 @@
  * Minimal element factory. Text always goes through `textContent`, so document content
  * can never be interpreted.
  */
-export function h(
-  tag,
-  options = {},
-) {
+export function h(tag, options = {}) {
   const element = document.createElement(tag);
   if (options.class) element.className = options.class;
   if (options.text !== undefined) element.textContent = options.text;
