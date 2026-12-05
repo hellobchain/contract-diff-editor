@@ -13,14 +13,16 @@ function base64ToArrayBuffer(base64) {
  * wins over it.
  */
 export function createRecordApi(options = {}) {
+  const global = typeof window !== 'undefined' ? window.__CONTRACT_DIFF_API__ : null;
   const config = {
     base: '',
     headers: {},
-    ...(typeof window !== 'undefined' ? window.__CONTRACT_DIFF_API__ : null),
+    ...global,
     ...options,
   };
-  // Normalise: a relative base like "/api" is kept as-is; a full URL is used verbatim.
-  const base = (config.base ?? '/api').replace(/\/+$/, '');
+  // Base resolution: explicit `options.base` > global `recordBase` > global `base` > "/api".
+  // `||` (not `??`) so an empty value falls back to "/api" instead of producing "/records…".
+  const base = (config.base || config.recordBase || '/api').replace(/\/+$/, '');
   const headers = config.headers ?? {};
 
   const recordsUrl = (id = '') => `${base}/records${id ? `/${id}` : ''}`;

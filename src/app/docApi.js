@@ -9,14 +9,16 @@
  * (`{ docBase?, recordBase?, headers? }`); an explicit `options` argument wins over it.
  */
 export function createDocApi(options = {}) {
+  const global = typeof window !== 'undefined' ? window.__CONTRACT_DIFF_API__ : null;
   const config = {
     base: '',
     headers: {},
-    ...(typeof window !== 'undefined' ? window.__CONTRACT_DIFF_API__ : null),
+    ...global,
     ...options,
   };
-  // Normalise: a relative base like "/api" is kept as-is; a full URL is used verbatim.
-  const base = (config.base ?? '/api').replace(/\/+$/, '');
+  // Base resolution: explicit `options.base` > global `docBase` > global `base` > "/api".
+  // `||` (not `??`) so an empty value falls back to "/api" instead of producing "/docs…".
+  const base = (config.base || config.docBase || '/api').replace(/\/+$/, '');
   const headers = config.headers ?? {};
 
   const docUrl = (side) => `${base}/docs/${side}`;
