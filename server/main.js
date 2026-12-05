@@ -183,7 +183,7 @@ async function handleDocs(
 }
 
 async function handleConvert(req, res) {
-  if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /api/convert');
+  if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /api/convert-docx');
 
   const contentType = req.headers['content-type'] ?? '';
   if (!/multipart\/form-data/i.test(contentType)) {
@@ -268,10 +268,10 @@ async function handleRecords(
 
   if (!records.isRecordId(recordId)) throw new HttpError(404, '记录不存在');
 
-  // Record-scoped document write-back: POST /records/{id}/docs/{side}. This is how edits made
-  // in the compare view persist to a specific record (not the shared /docs store).
-  if (segments[1] === 'docs') {
-    if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /records/{id}/docs/{side}');
+  // Record-scoped side write-back: POST /records/{id}/sides/{side}. This is how edits made
+  // in the compare view persist to a specific record (not the shared /sides store).
+  if (segments[1] === 'sides') {
+    if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /records/{id}/sides/{side}');
     const side = segments[2];
     if (!isDocSide(side)) throw new HttpError(404, '未知接口');
     const contentType = req.headers['content-type'] ?? '';
@@ -346,11 +346,11 @@ async function handleApi(
   segments,
 ) {
   const [resource, taskId, action] = segments;
-  if (resource === 'docs') {
+  if (resource === 'sides') {
     await handleDocs(req, res, segments.slice(1));
     return;
   }
-  if (resource === 'convert') {
+  if (resource === 'convert-docx') {
     await handleConvert(req, res);
     return;
   }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the production Docker image.
 # Pass --no-convert (or WITH_CONVERT=false) to skip the local .doc→.docx toolchain
-# (LibreOffice + CJK fonts) when a third-party service handles /api/convert.
+# (LibreOffice + CJK fonts) when a third-party service handles /api/convert-docx.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

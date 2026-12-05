@@ -17,11 +17,11 @@ export function createDocApi(options = {}) {
     ...options,
   };
   // Base resolution: explicit `options.base` > global `docBase` > global `base` > "/api".
-  // `||` (not `??`) so an empty value falls back to "/api" instead of producing "/docs…".
+  // `||` (not `??`) so an empty value falls back to "/api" instead of producing "/sides…".
   const base = (config.base || config.docBase || '/api').replace(/\/+$/, '');
   const headers = config.headers ?? {};
 
-  const docUrl = (side) => `${base}/docs/${side}`;
+  const docUrl = (side) => `${base}/sides/${side}`;
 
   const save = async (side, doc) => {
     try {
@@ -69,7 +69,7 @@ export function createDocApi(options = {}) {
   const convert = async (file) => {
     const form = new FormData();
     form.append('file', file, file.name);
-    const response = await fetch(`${base}/convert`, { method: 'POST', body: form, headers });
+    const response = await fetch(`${base}/convert-docx`, { method: 'POST', body: form, headers });
     if (!response.ok) {
       let message = `HTTP ${response.status}`;
       try {

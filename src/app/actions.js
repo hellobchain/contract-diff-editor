@@ -374,7 +374,7 @@ export function createActions(ctx, sync) {
 
   /**
    * Persists a side's bytes, routing to the record's own directory when this view opened a
-   * record (so several people editing different records never touch a shared /docs), otherwise
+   * record (so several people editing different records never touch a shared /sides), otherwise
    * to the shared current-session store. When writing to a record, the freshly recomputed
    * similarity/stats travel along so the list page reflects the edited content. Throws on
    * failure so callers can surface it.

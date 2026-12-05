@@ -1,7 +1,7 @@
 @echo off
 rem Build the production Docker image.
 rem Pass --no-convert to skip the local .doc->.docx toolchain (LibreOffice + CJK fonts)
-rem when a third-party service handles /api/convert.
+rem when a third-party service handles /api/convert-docx.
 setlocal
 cd /d "%~dp0.."
 

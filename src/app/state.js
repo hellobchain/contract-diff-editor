@@ -9,7 +9,7 @@ export function createStore(lang, options = {}) {
   const state = {
     /** Where the diff comes from: 'local' (built-in engine) or 'remote' (third-party /diff endpoint). */
     diffMode: options.diffMode ?? 'local',
-    /** When set, edits are written back into this record's directory (isolated), not the shared /docs. */
+    /** When set, edits are written back into this record's directory (isolated), not the shared /sides. */
     recordId: options.recordId ?? null,
     lang,
     leftBytes: null,

@@ -3,7 +3,7 @@
  * 'remote'` via `window.__CONTRACT_DIFF_API__`), the frontend posts the left/right .docx bytes
  * to `POST <base>/diff` and renders the returned result instead of running the local engine.
  *
- * The backend must return a JSON/docs/docs structure identical to `computeScopedDiff`'s output:
+ * The backend must return a JSON structure identical to `computeScopedDiff`'s output:
  * `{ chunks, groups, leftToRight, rightToLeft, stats }`. Because the engine hands out
  * `leftToRight`/`rightToLeft` as Maps and hosts consume them as such, this client converts the
  * flat JSON objects back into Maps before handing the result onward.

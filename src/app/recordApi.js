@@ -67,7 +67,7 @@ export function createRecordApi(options = {}) {
 
   /**
    * Writes one side's current bytes back into a record's own directory, so edits made in the
-   * compare view persist to this record alone (isolated from other records / shared /docs).
+   * compare view persist to this record alone (isolated from other records / shared /sides).
    * Optional `meta` carries the freshly recomputed `similarity`/`stats` so the list page stays
    * in sync with the record's edited content.
    */
@@ -80,7 +80,7 @@ export function createRecordApi(options = {}) {
       if (meta.similarity) form.append('similarity', JSON.stringify(meta.similarity));
       if (meta.stats) form.append('stats', JSON.stringify(meta.stats));
     }
-    const response = await fetch(`${base}/records/${id}/docs/${side}`, {
+    const response = await fetch(`${base}/records/${id}/sides/${side}`, {
       method: 'POST',
       body: form,
       headers,

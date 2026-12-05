@@ -102,7 +102,7 @@ export async function mountUpload(root) {
     status.textContent = '正在上传并比对…';
     status.className = 'upload-status';
     try {
-      // Legacy .doc uploads are converted to .docx first (server-side /api/convert, or a
+      // Legacy .doc uploads are converted to .docx first (server-side /api/convert-docx, or a
       // third-party service when docBase is configured); the record store only accepts .docx.
       const docApi = createDocApi();
       const [leftDocx, rightDocx] = await Promise.all([
@@ -198,7 +198,7 @@ function featureStrip() {
 
 /**
  * Returns a .docx File for upload: legacy .doc files are converted via the doc API
- * (server-side /api/convert, or a third-party service when docBase is configured).
+ * (server-side /api/convert-docx, or a third-party service when docBase is configured).
  */
 async function ensureDocx(docApi, file) {
   if (!/\.doc$/i.test(file.name)) return file;
