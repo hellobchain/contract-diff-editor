@@ -14,5 +14,7 @@ export function createHooks() {
     loadDocument: async () => {},
     scheduleCards: () => {},
     closeCards: () => {},
+    /** Persists one side of an edit back to a record. Overridable by the host via `options.onSaveSide`. */
+    saveSide: null,
   };
 }

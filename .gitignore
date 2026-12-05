@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-lib/
 tasks/
 .qoder-office-docx-locks/
 .trae-html-share-packages/

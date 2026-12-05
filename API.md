@@ -21,6 +21,21 @@ npm run server         # 默认 http://0.0.0.0:8080
 | `DOCS_DIR` | `./docs` | 比对记录存储目录 |
 | `DIST_DIR` | `./dist` | 静态产物目录 |
 | `MAX_UPLOAD_BYTES` | `67108864`（64 MiB） | 单次上传内容上限 |
+| `APP_CORS_ORIGINS` | 空（跨域关闭） | 允许的浏览器来源，逗号分隔（如 `https://a.com,https://b.com`，`*` 表示全部） |
+
+### CORS
+
+默认只支持同源访问。嵌入式场景下，若浏览器直连本服务，可设置 `APP_CORS_ORIGINS` 开放跨域：
+
+```bash
+APP_CORS_ORIGINS=https://app.example.com npm run server
+# 或全部放开（仅测试环境）
+APP_CORS_ORIGINS=* npm run server
+```
+
+- 允许来源的请求会带上 `Access-Control-Allow-Origin`（白名单非 `*` 时回显来源并加 `Vary: Origin`）。
+- 跨域预检（`OPTIONS`）自动处理，`POST /convert-docx` 返回的文件名头 `X-Doc-Name` 通过 `Access-Control-Expose-Headers` 暴露给浏览器读取。
+- 未列入白名单的来源不会有任何 CORS 头，浏览器侧将拦截响应。
 
 ## 端点一览
 

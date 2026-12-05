@@ -1,14 +1,12 @@
 import { acceptAllChunks, acceptChunkRight } from '../diff/accept.js';
-import { computeScopedDiff, toParaInfos } from '../diff/engine.js';
+import { computeScopedDiff, alignParagraphs, toParaInfos } from '../diff/engine.js';
 import { findChunkIndexByBlockId } from '../diff/locate.js';
 import { buildDiffReport, diffReportFileName } from '../diff/report.js';
 import { computeSimilarity } from '../diff/similarity.js';
 import { isComparableBlockId } from '../docx/body.js';
 import { buildParaIdMap } from '../docx/paraIds.js';
 import { msg } from '../i18nMessage.js';
-import { createDiffApi } from './diffApi.js';
-import { createDocApi } from './docApi.js';
-import { createRecordApi } from './recordApi.js';
+import { createApiClients } from './apiClients.js';
 import { activeChunk, activeIndex, anchorBlockId, chunkStoryOf, snippet } from './derive.js';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -25,9 +23,7 @@ function download(blob, fileName) {
 export function createActions(ctx, sync) {
   const { state, runtime, hooks, notify } = ctx;
   const t = ctx.i18n.t;
-  const docApi = createDocApi();
-  const recordApi = createRecordApi();
-  const diffApi = createDiffApi();
+  const { record: recordApi, doc: docApi, diff: diffApi } = createApiClients(ctx.apiConfig);
   let highlightToken = 0;
 
   /** Repaints the diff highlights; the module is loaded lazily to keep it out of the entry chunk. */
@@ -380,7 +376,10 @@ export function createActions(ctx, sync) {
    */
   const saveSide = (side, doc) => {
     if (!state.recordId) return Promise.resolve();
-    return recordApi.save(state.recordId, side, doc, {
+    // A host `options.onSaveSide` replaces the default record-store write-back; otherwise we
+    // persist to the record via the record client (the historical behavior).
+    const persist = hooks.saveSide ?? ((id, s, d, meta) => recordApi.save(id, s, d, meta));
+    return persist(state.recordId, side, doc, {
       similarity: state.similarity,
       stats: state.diff?.stats,
     });
@@ -545,13 +544,13 @@ export function createActions(ctx, sync) {
           notify();
           return;
         }
-        const [{ readParagraphs }, { toParaInfos }, { alignParagraphs }, { generateRevisions: gen }] =
-          await Promise.all([
-            import('../docx/paragraphs'),
-            import('../diff/engine'),
-            import('../diff/pairing'),
-            import('../docx/revisions'),
-          ]);
+        const [{ readParagraphs }, { generateRevisions: gen }] = await Promise.all([
+          import('../docx/paragraphs'),
+          import('../docx/revisions'),
+        ]);
+        // `toParaInfos` and `alignParagraphs` are statically imported with the local diff engine
+        // (top of file), so re-importing their source modules here would duplicate the binding
+        // and void the dynamic-chunk intent - reuse the module-level references instead.
         const leftParas = toParaInfos(readParagraphs(originalBytes).paragraphs);
         const rightParas = toParaInfos(editor.getParagraphs());
         const steps = alignParagraphs(leftParas, rightParas, state.rules);

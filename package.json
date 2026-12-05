@@ -5,13 +5,21 @@
   "type": "module",
   "exports": {
     ".": "./src/index.js",
+    "./lib": "./dist-lib/contract-diff-editor.js",
     "./styles.css": "./src/styles.css",
     "./index.js": "./src/index.js",
     "./*": "./src/*"
   },
+  "files": [
+    "dist-lib",
+    "src",
+    "README.md",
+    "API.md"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/check-bundle-budget.mjs",
+    "build:lib": "vite build --config vite.lib.config.js && node scripts/verify-lib-embed.mjs",
     "preview": "vite preview",
     "server": "node server/main.js",
     "start": "node server/main.js",

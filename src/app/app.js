@@ -1,6 +1,7 @@
 import { createI18n } from '../i18n.js';
 import { msg } from '../i18nMessage.js';
 import { createActions } from './actions.js';
+import { createApiClients } from './apiClients.js';
 import { createCards } from './cards.js';
 import { toPlainDiffState } from './diffState.js';
 import { createEmitter } from './events.js';
@@ -13,6 +14,19 @@ import { createScrollSync } from './sync.js';
 /**
  * Mounts one comparison app into `root`. The container needs a definite height and the
  * scoped `styles.css`; nothing outside `.app` is touched, so several instances can coexist.
+ *
+ * Data-service options (all optional, per-instance; fall back to `window.__CONTRACT_DIFF_API__`
+ * and finally the same-origin `/api`):
+ *   - `base` / `recordBase` / `docBase` / `diffBase`: endpoint base URLs for the record store,
+ *     `.doc`→`.docx` conversion and remote compare respectively.
+ *   - `headers`: extra headers applied to every data request.
+ *   - `api`: a complete `{ record, doc, diff }` set of host-built clients, used verbatim and
+ *     taking precedence over every base/header override.
+ *   - `onSaveSide(id, side, doc, meta)`: optional replacement for the default record write-back;
+ *     runs on manual save, autosave and accept/keep write-backs.
+ *   - `diffMode`: `'local'` (default) or `'remote'`.
+ *   - `recordId`: when set, restores that comparison record instead of starting empty.
+ *   - `lang` / `persistLang`.
  */
 export function mountApp(root, options = {}) {
   const i18n = createI18n({
@@ -27,6 +41,25 @@ export function mountApp(root, options = {}) {
     diffMode,
     recordId: options.recordId ?? null,
   });
+
+  /**
+   * Per-instance data-service configuration. Installable three ways, highest priority first:
+   *  1. `options.api` — a full set of ready-made record/doc/diff clients the host built itself.
+   *  2. `options.{recordBase,docBase,diffBase,base,headers}` — per-instance endpoint overrides,
+   *     passed to the default clients below.
+   *  3. the global `window.__CONTRACT_DIFF_API__` (fallback inside each default client).
+   *
+   * Always put the clients on `ctx.api` so pages and actions can side-step the lookup logic.
+   */
+  const apiConfig = {
+    base: options.base,
+    recordBase: options.recordBase,
+    docBase: options.docBase,
+    diffBase: options.diffBase,
+    headers: options.headers,
+    api: options.api,
+  };
+
   const hooks = createHooks();
   const emit = createEmitter();
   const ctx = {
@@ -36,7 +69,12 @@ export function mountApp(root, options = {}) {
     hooks,
     subscribe: store.subscribe,
     notify: store.notify,
+    apiConfig,
   };
+
+  // A host may override save behavior entirely with `options.onSaveSide(id, side, doc, meta)`.
+  // Leaving it unset keeps the default write-back to the record store (bound in `actions.js`).
+  if (options.onSaveSide) hooks.saveSide = options.onSaveSide;
 
   const sync = createScrollSync(ctx);
   const actions = createActions(ctx, sync);
@@ -216,19 +254,19 @@ export function mountApp(root, options = {}) {
     };
 
     if (options.recordId) {
-      const { createRecordApi } = await import('./recordApi');
-      const record = await createRecordApi().load(options.recordId);
-      if (record) {
+      const { record } = createApiClients(ctx.apiConfig);
+      const comparison = await record.load(options.recordId);
+      if (comparison) {
         await Promise.all([
           restoreSide('left', {
-            name: record.left.name,
-            bytes: record.left.bytes,
-            originalBytes: record.left.bytes,
+            name: comparison.left.name,
+            bytes: comparison.left.bytes,
+            originalBytes: comparison.left.bytes,
           }),
           restoreSide('right', {
-            name: record.right.name,
-            bytes: record.right.bytes,
-            originalBytes: record.right.bytes,
+            name: comparison.right.name,
+            bytes: comparison.right.bytes,
+            originalBytes: comparison.right.bytes,
           }),
         ]);
         ctx.state.dirty.left = false;
@@ -292,6 +330,10 @@ export function mountApp(root, options = {}) {
     locateByBlockId,
     on: emit.on,
     off: emit.off,
+    /** Resolved record/doc/diff data-service clients for this instance (respects `options.api`). */
+    getApi() {
+      return createApiClients(ctx.apiConfig);
+    },
     destroy() {
       unsubscribeLang();
       panes.destroyEditor(paneViews.left);

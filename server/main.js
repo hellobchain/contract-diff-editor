@@ -14,6 +14,12 @@ const TASKS_DIR = path.resolve(process.env.TASKS_DIR ?? path.join(ROOT, 'tasks')
 const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? path.join(ROOT, 'docs'));
 const DIST_DIR = path.resolve(process.env.DIST_DIR ?? path.join(ROOT, 'dist'));
 const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES ?? 64 * 1024 * 1024);
+// Comma-separated list of allowed browser origins for CORS (e.g. `APP_CORS_ORIGINS=*` or
+// `APP_CORS_ORIGINS=https://a.com,https://b.com`). Empty means CORS is off (same-origin only).
+const CORS_ORIGINS = (process.env.APP_CORS_ORIGINS ?? '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 class HttpError extends Error {
   status;
@@ -46,6 +52,40 @@ function sendJson(res, status, body) {
     'Cache-Control': 'no-store',
   });
   res.end(payload);
+}
+
+/**
+ * Applies CORS response headers when an allow-list is configured. Returns `true` if the request
+ * was a preflight that should be short-circuited (OPTIONS with an Origin header), otherwise
+ * `false`. When the request origin is not allowed, no CORS header is set and normal handling
+ * proceeds (the browser will block the response client-side).
+ */
+function applyCors(req, res) {
+  if (CORS_ORIGINS.length === 0) return false;
+
+  const origin = req.headers.origin;
+  const allowed = CORS_ORIGINS.some(
+    (candidate) => candidate === '*' || candidate === origin,
+  );
+  if (!allowed) return false;
+
+  const allowOrigin = CORS_ORIGINS.includes('*') ? '*' : origin;
+  res.setHeader('Access-Control-Allow-Origin', allowOrigin);
+  if (allowOrigin !== '*') res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    req.headers['access-control-request-headers'] ?? 'Content-Type',
+  );
+  // /convert-docx returns the converted file name in this header; browsers must be able to read it.
+  res.setHeader('Access-Control-Expose-Headers', 'X-Doc-Name');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return true;
+  }
+  return false;
 }
 
 async function readBody(req, limit) {
@@ -362,6 +402,7 @@ async function handle(req, res) {
 }
 
 const server = createServer((req, res) => {
+  if (applyCors(req, res)) return; // OPTIONS preflight consumed here.
   handle(req, res).catch((error) => {
     if (res.headersSent) {
       res.end();

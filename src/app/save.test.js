@@ -209,4 +209,24 @@ describe('save actions', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(saveMock).not.toHaveBeenCalled();
   });
+
+  it('a host onSaveSide override replaces the default record write-back', async () => {
+    const override = vi.fn().mockResolvedValue(undefined);
+    ctx.state.recordId = 'rec-1';
+    ctx.hooks.saveSide = override; // installed by mountApp when options.onSaveSide is given
+    ctx.state.leftEditor = mockEditor(new ArrayBuffer(8));
+    ctx.state.leftName = 'old.docx';
+    ctx.state.originalBytes.left = new ArrayBuffer(4);
+
+    await actions.handleSave('left');
+
+    expect(override).toHaveBeenCalledTimes(1);
+    // The default record client is bypassed entirely.
+    expect(saveMock).not.toHaveBeenCalled();
+    const [id, side, doc, meta] = override.mock.calls[0];
+    expect(id).toBe('rec-1');
+    expect(side).toBe('left');
+    expect(doc.name).toBe('old.docx');
+    expect(meta).toHaveProperty('similarity');
+  });
 });

@@ -5,6 +5,11 @@ import { diffParagraphs } from './wordDiff.js';
 import { isComparableBlockId } from '../docx/body.js';
 import { compareParagraphFormat, paragraphFormatsEqual } from '../docx/formatCompare.js';
 
+// Re-exported so host-side revision generation can reuse the paragraph alignment already pulled
+// in by the local diff engine, instead of duplicating a dynamic import of `pairing` (which is
+// statically owned by this module and therefore always resident in the entry chunk anyway).
+export { alignParagraphs };
+
 function chunkId(kind, left, right) {
   return [
     kind,
