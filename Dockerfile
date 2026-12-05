@@ -23,7 +23,11 @@ ENV DOCS_DIR=/app/docs
 ARG WITH_CONVERT=true
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force \
+    # The app is pure ESM; @docx-editor.dev/core ships .cjs + .d.ts that are never
+    # imported at runtime (its exports map points at .js). Drop them to slim the image.
+    && find node_modules/@docx-editor.dev/core/dist -name '*.cjs' -delete \
+    && find node_modules/@docx-editor.dev/core/dist -name '*.d.ts' -delete
 
 # LibreOffice headless converts legacy .doc uploads to .docx. fonts-noto-cjk keeps
 # Chinese text from turning into tofu during conversion. soffice's first-run profile
