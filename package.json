@@ -1,7 +1,9 @@
 {
   "name": "contract-diff-editor",
-  "private": true,
   "version": "0.1.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.js",
@@ -19,6 +21,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/check-bundle-budget.mjs",
     "build:lib": "vite build --config vite.lib.config.js && node scripts/verify-lib-embed.mjs",
+    "prepublishOnly": "npm run build:lib && npm run lint && npm test",
     "preview": "vite preview",
     "server": "node server/main.js",
     "start": "node server/main.js",
