@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -93,6 +93,88 @@ describe('RecordStore', () => {
     await store.remove(meta.id);
     expect(await store.load(meta.id)).toBeNull();
     expect(await store.list()).toEqual([]);
+  });
+
+  it('writes a side back into the record and keeps the original baseline', async () => {
+    const store = new RecordStore(tempRoot());
+    await store.init();
+    const meta = await store.create(input());
+
+    const updated = await store.update(meta.id, 'left', {
+      name: 'old-edited.docx',
+      bytes: new Uint8Array([9, 9, 9]),
+      originalBytes: new Uint8Array([1, 2, 3]),
+    });
+    expect(updated).toBe(true);
+
+    const loaded = await store.load(meta.id);
+    expect(Array.from(loaded.left.bytes)).toEqual([9, 9, 9]);
+    expect(loaded.left.name).toBe('old-edited.docx');
+    // Right side untouched.
+    expect(Array.from(loaded.right.bytes)).toEqual([4, 5, 6]);
+  });
+
+  it('keeps the stored original when no original is provided', async () => {
+    const store = new RecordStore(tempRoot());
+    await store.init();
+    const meta = await store.create(input());
+
+    await store.update(meta.id, 'left', { name: 'edited.docx', bytes: new Uint8Array([7, 7]) });
+    const left = readFileSync(path.join(store.root, meta.id, 'left.original.docx'));
+    expect(Array.from(left)).toEqual([1, 2, 3]);
+  });
+
+  it('updates similarity and stats along with a side', async () => {
+    const store = new RecordStore(tempRoot());
+    await store.init();
+    const meta = await store.create(input());
+
+    await store.update(meta.id, 'right', {
+      name: 'new-edited.docx',
+      bytes: new Uint8Array([8, 8]),
+      similarity: { ratio: 0.42, leftChars: 10, rightChars: 11, changedChars: 5 },
+      stats: { modified: 2, added: 0, deleted: 1, formatted: 1, total: 4, groups: 3 },
+    });
+
+    const loaded = await store.load(meta.id);
+    expect(loaded.right.name).toBe('new-edited.docx');
+    const metaAfter = await store.readMeta(meta.id);
+    expect(metaAfter.similarity).toEqual({
+      ratio: 0.42,
+      leftChars: 10,
+      rightChars: 11,
+      changedChars: 5,
+    });
+    expect(metaAfter.stats).toEqual({
+      modified: 2,
+      added: 0,
+      deleted: 1,
+      formatted: 1,
+      total: 4,
+      groups: 3,
+    });
+  });
+
+  it('does not clobber similarity/stats when absent', async () => {
+    const store = new RecordStore(tempRoot());
+    await store.init();
+    const meta = await store.create(input());
+
+    await store.update(meta.id, 'left', { name: 'x.docx', bytes: new Uint8Array([1]) });
+    const after = await store.readMeta(meta.id);
+    expect(after.similarity).toEqual(input().similarity);
+    expect(after.stats).toEqual(input().stats);
+  });
+
+  it('returns false when updating an unknown record', async () => {
+    const store = new RecordStore(tempRoot());
+    await store.init();
+    expect(
+      await store.update('00000000-0000-0000-0000-000000000000', 'left', {
+        name: 'x.docx',
+        bytes: new Uint8Array([1]),
+      }),
+    ).toBe(false);
   });
 
   it('rejects non-UUID record ids', () => {

@@ -65,5 +65,37 @@ export function createRecordApi(options = {}) {
     await fetch(recordsUrl(id), { method: 'DELETE', headers });
   };
 
-  return { create, list, load, remove };
+  /**
+   * Writes one side's current bytes back into a record's own directory, so edits made in the
+   * compare view persist to this record alone (isolated from other records / shared /docs).
+   * Optional `meta` carries the freshly recomputed `similarity`/`stats` so the list page stays
+   * in sync with the record's edited content.
+   */
+  const save = async (id, side, doc, meta) => {
+    const form = new FormData();
+    form.append('file', new Blob([doc.bytes]), doc.name);
+    form.append('name', doc.name);
+    if (doc.originalBytes) form.append('original', new Blob([doc.originalBytes]));
+    if (meta) {
+      if (meta.similarity) form.append('similarity', JSON.stringify(meta.similarity));
+      if (meta.stats) form.append('stats', JSON.stringify(meta.stats));
+    }
+    const response = await fetch(`${base}/records/${id}/docs/${side}`, {
+      method: 'POST',
+      body: form,
+      headers,
+    });
+    if (!response.ok) {
+      let message = `HTTP ${response.status}`;
+      try {
+        const body = await response.json();
+        if (body.error) message = body.error;
+      } catch {
+        // Keep the status fallback.
+      }
+      throw new Error(message);
+    }
+  };
+
+  return { create, list, load, remove, save };
 }

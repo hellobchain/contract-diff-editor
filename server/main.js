@@ -268,6 +268,59 @@ async function handleRecords(
 
   if (!records.isRecordId(recordId)) throw new HttpError(404, '记录不存在');
 
+  // Record-scoped document write-back: POST /records/{id}/docs/{side}. This is how edits made
+  // in the compare view persist to a specific record (not the shared /docs store).
+  if (segments[1] === 'docs') {
+    if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /records/{id}/docs/{side}');
+    const side = segments[2];
+    if (!isDocSide(side)) throw new HttpError(404, '未知接口');
+    const contentType = req.headers['content-type'] ?? '';
+    if (!/multipart\/form-data/i.test(contentType)) {
+      throw new HttpError(415, '仅支持 multipart/form-data');
+    }
+    const body = await readBody(req, MAX_UPLOAD_BYTES);
+    let parts;
+    try {
+      parts = parseMultipart(body, contentType);
+    } catch (error) {
+      if (error instanceof MultipartError) throw new HttpError(400, error.message);
+      throw error;
+    }
+    const file = parts.find((part) => part.name === 'file');
+    if (!file?.fileName) throw new HttpError(400, '缺少 file 文件');
+    assertDocx(file.data, 'file');
+    const nameField = parts.find((part) => part.name === 'name');
+    const originalField = parts.find((part) => part.name === 'original');
+    const name = nameField ? nameField.data.toString('utf8') : file.fileName;
+    const originalBytes = originalField && originalField.data.length > 0 ? originalField.data : null;
+    const similarityField = parts.find((part) => part.name === 'similarity');
+    const statsField = parts.find((part) => part.name === 'stats');
+    let similarity;
+    let stats;
+    for (const [field, key] of [
+      [similarityField, 'similarity'],
+      [statsField, 'stats'],
+    ]) {
+      if (!field || field.data.length === 0) continue;
+      try {
+        if (key === 'similarity') similarity = JSON.parse(field.data.toString('utf8'));
+        else stats = JSON.parse(field.data.toString('utf8'));
+      } catch {
+        throw new HttpError(400, `${key} 不是合法的 JSON`);
+      }
+    }
+    const updated = await records.update(recordId, side, {
+      name,
+      bytes: file.data,
+      originalBytes,
+      similarity,
+      stats,
+    });
+    if (!updated) throw new HttpError(404, '记录不存在');
+    sendJson(res, 200, { recordId, side, name });
+    return;
+  }
+
   if (req.method === 'GET') {
     const loaded = await records.load(recordId);
     if (!loaded) throw new HttpError(404, '记录不存在');

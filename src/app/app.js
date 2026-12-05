@@ -23,7 +23,10 @@ export function mountApp(root, options = {}) {
     options.diffMode ??
     (typeof window !== 'undefined' ? window.__CONTRACT_DIFF_API__?.diffMode : null) ??
     'local';
-  const store = createStore(i18n.getLang(), { diffMode });
+  const store = createStore(i18n.getLang(), {
+    diffMode,
+    recordId: options.recordId ?? null,
+  });
   const hooks = createHooks();
   const emit = createEmitter();
   const ctx = {

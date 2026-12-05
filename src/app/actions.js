@@ -8,6 +8,7 @@ import { buildParaIdMap } from '../docx/paraIds.js';
 import { msg } from '../i18nMessage.js';
 import { createDiffApi } from './diffApi.js';
 import { createDocApi } from './docApi.js';
+import { createRecordApi } from './recordApi.js';
 import { activeChunk, activeIndex, anchorBlockId, chunkStoryOf, snippet } from './derive.js';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -25,6 +26,7 @@ export function createActions(ctx, sync) {
   const { state, runtime, hooks, notify } = ctx;
   const t = ctx.i18n.t;
   const docApi = createDocApi();
+  const recordApi = createRecordApi();
   const diffApi = createDiffApi();
   let highlightToken = 0;
 
@@ -371,6 +373,23 @@ export function createActions(ctx, sync) {
   const AUTOSAVE_DELAY = 2000;
 
   /**
+   * Persists a side's bytes, routing to the record's own directory when this view opened a
+   * record (so several people editing different records never touch a shared /docs), otherwise
+   * to the shared current-session store. When writing to a record, the freshly recomputed
+   * similarity/stats travel along so the list page reflects the edited content. Throws on
+   * failure so callers can surface it.
+   */
+  const saveSide = (side, doc) => {
+    if (state.recordId) {
+      return recordApi.save(state.recordId, side, doc, {
+        similarity: state.similarity,
+        stats: state.diff?.stats,
+      });
+    }
+    return docApi.save(side, doc);
+  };
+
+  /**
    * Persists a side's current editor bytes to the server store and refreshes the in-memory
    * bytes. Revisions are kept as-is (no strip), and the original baseline is left untouched.
    * Returns false when there is no editor or file name to save.
@@ -384,7 +403,7 @@ export function createActions(ctx, sync) {
     if (side === 'left') state.leftBytes = bytes;
     else state.rightBytes = bytes;
     state.dirty[side] = false;
-    await docApi.save(side, { name, bytes, originalBytes: state.originalBytes[side] ?? bytes });
+    await saveSide(side, { name, bytes, originalBytes: state.originalBytes[side] ?? bytes });
     return true;
   };
 
@@ -452,7 +471,7 @@ export function createActions(ctx, sync) {
       }
       const displayName = isDoc ? file.name.replace(/\.doc$/i, '.docx') : file.name;
       await loadRecordBytes(side, bytes, displayName);
-      void docApi.save(side, { name: displayName, bytes, originalBytes: bytes });
+      void saveSide(side, { name: displayName, bytes, originalBytes: bytes });
     } catch (error) {
       state.statusMessage = msg('msg.readFailed', {
         error: error instanceof Error ? error.message : String(error),
@@ -678,7 +697,7 @@ export function createActions(ctx, sync) {
     const name = side === 'left' ? state.leftName : state.rightName;
     const originalBytes = state.originalBytes[side];
     if (name && originalBytes) {
-      void docApi.save(side, { name, bytes, originalBytes });
+      void saveSide(side, { name, bytes, originalBytes });
     }
     await hooks.loadDocument(side, bytes);
   };

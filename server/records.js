@@ -108,6 +108,26 @@ export class RecordStore {
     }
   }
 
+  /**
+   * Writes one side's current bytes back into a record's directory, so edits made in the
+   * compare view persist to this record alone (never to a shared store). The `original` bytes
+   * are preserved so the export baseline stays the record's original snapshot.
+   */
+  async update(id, side, input) {
+    const meta = await this.readMeta(id);
+    if (!meta) return false;
+    if (input.originalBytes) {
+      await writeFile(this.fileOf(id, side, true), input.originalBytes);
+    }
+    await writeFile(this.fileOf(id, side, false), input.bytes);
+    if (side === 'left' && input.name) meta.leftName = input.name;
+    if (side === 'right' && input.name) meta.rightName = input.name;
+    if (input.similarity !== undefined) meta.similarity = input.similarity;
+    if (input.stats !== undefined) meta.stats = input.stats;
+    await this.writeMeta(meta);
+    return true;
+  }
+
   async remove(id) {
     await rm(this.dirOf(id), { recursive: true, force: true });
   }
