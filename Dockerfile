@@ -18,6 +18,10 @@ ENV APP_PORT=80
 ENV TASKS_DIR=/app/tasks
 ENV DOCS_DIR=/app/docs
 
+# Set WITH_CONVERT=false to skip the local .doc→.docx toolchain (LibreOffice + CJK fonts).
+# Do this when a third-party service handles /api/convert, so the image stays small.
+ARG WITH_CONVERT=true
+
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
@@ -25,14 +29,16 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 # Chinese text from turning into tofu during conversion. soffice's first-run profile
 # is redirected to a writable temp dir via --env:UserInstallation (set in convert.ts),
 # so it never touches a read-only filesystem.
-RUN sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || \
-    sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list && \
-    apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libreoffice-writer \
-        fonts-noto-cjk \
-    && rm -rf /var/lib/apt/lists/* \
-    && soffice --version >/dev/null 2>&1
+RUN if [ "$WITH_CONVERT" = "true" ]; then \
+      sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || \
+      sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list && \
+      apt-get update \
+      && apt-get install -y --no-install-recommends \
+          libreoffice-writer \
+          fonts-noto-cjk \
+      && rm -rf /var/lib/apt/lists/* \
+      && soffice --version >/dev/null 2>&1; \
+    fi
 
 # The API runs the plain-JS sources directly, so both trees ship next to dist/.
 COPY src ./src

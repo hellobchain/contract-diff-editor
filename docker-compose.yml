@@ -5,6 +5,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # Set WITH_CONVERT=false to skip LibreOffice + CJK fonts when a third-party
+        # service handles /api/convert (smaller image).
+        WITH_CONVERT: "${WITH_CONVERT:-true}"
     image: contract-diff-editor:latest
     container_name: contract-diff-editor
     ports:
