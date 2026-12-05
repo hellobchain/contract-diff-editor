@@ -15,7 +15,7 @@
     "dist-lib",
     "src",
     "README.md",
-    "API.md"
+    "doc"
   ],
   "scripts": {
     "dev": "vite",
