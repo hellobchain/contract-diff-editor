@@ -1640,3 +1640,9 @@
     align-items: flex-start;
   }
 }
+
+/* Temporary locate flash applied (and removed ~1.2s later) by the embed `locateByBlockId` API. */
+.app [data-paragraph-id].cd-locate-flash {
+  background-color: rgba(37, 99, 235, 0.18) !important;
+  transition: background-color 0.18s ease;
+}

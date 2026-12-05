@@ -62,6 +62,7 @@ export function createActions(ctx, sync) {
       runtime.paraIdMaps.right = new Map();
       applyHighlights();
       notify();
+      hooks.onDiffComputed?.();
       return;
     }
 
@@ -110,6 +111,7 @@ export function createActions(ctx, sync) {
 
     applyHighlights();
     notify();
+    hooks.onDiffComputed?.();
   };
 
   const scheduleRecompute = () => {
@@ -794,12 +796,17 @@ export function createActions(ctx, sync) {
     const pressed = runtime.pressedBlockId;
     runtime.pressedBlockId = null;
     const result = state.diff;
-    if (!result) return;
     const blockId = pressed?.side === side ? pressed.blockId : blockIdAtPoint(side, event);
     if (!blockId) return;
-    const index = findChunkIndexByBlockId(result.chunks, side, blockId);
-    if (index < 0) return;
-    goTo(index, side);
+    const index = findChunkIndexByBlockId(result?.chunks ?? [], side, blockId);
+    const leftBlockId =
+      side === 'left' ? blockId : (result?.rightToLeft.get(blockId) ?? null);
+    const rightBlockId =
+      side === 'right' ? blockId : (result?.leftToRight.get(blockId) ?? null);
+    hooks.onClickBlock?.({ leftBlockId, rightBlockId, side });
+    if (result && index >= 0) {
+      goTo(index, side);
+    }
   };
 
   const dispose = () => {
@@ -816,6 +823,7 @@ export function createActions(ctx, sync) {
     scheduleRecompute,
     goTo,
     step,
+    scrollToBlock,
     handleAcceptRight,
     handleKeepLeft,
     handleAcceptAll,

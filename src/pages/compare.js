@@ -28,6 +28,11 @@ export function mountCompare(root, recordId) {
 
   const app = mountApp(appHost, { recordId });
 
+  // Expose the embed API when running in dev / e2e so integrations can be verified.
+  if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') {
+    window.__cdApp = app;
+  }
+
   return {
     destroy() {
       app.destroy();

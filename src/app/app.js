@@ -2,6 +2,8 @@ import { createI18n } from '../i18n.js';
 import { msg } from '../i18nMessage.js';
 import { createActions } from './actions.js';
 import { createCards } from './cards.js';
+import { toPlainDiffState } from './diffState.js';
+import { createEmitter } from './events.js';
 import { createHooks } from './hooks.js';
 import { createPaneHost } from './pane.js';
 import { createShell } from './shell.js';
@@ -19,6 +21,7 @@ export function mountApp(root, options = {}) {
   });
   const store = createStore(i18n.getLang());
   const hooks = createHooks();
+  const emit = createEmitter();
   const ctx = {
     state: store.state,
     runtime: store.runtime,
@@ -111,6 +114,9 @@ export function mountApp(root, options = {}) {
     if (side === 'left') ctx.state.leftReady = true;
     else ctx.state.rightReady = true;
     ctx.notify();
+    if (ctx.state.leftReady && ctx.state.rightReady) {
+      emit.emit('ready', { left: ctx.state.leftEditor, right: ctx.state.rightEditor });
+    }
   };
   hooks.onChange = (side) => {
     actions.scheduleRecompute();
@@ -120,6 +126,16 @@ export function mountApp(root, options = {}) {
   hooks.onPaneLayout = () => {
     sync.rebind();
     ctx.notify();
+  };
+
+  /** Reads the current diff and returns it as plain objects for host-side consumption. */
+  const getDiffState = () => toPlainDiffState(ctx.state.diff);
+
+  hooks.onDiffComputed = () => {
+    emit.emit('diff', getDiffState());
+  };
+  hooks.onClickBlock = (data) => {
+    emit.emit('click-block', data);
   };
 
   const unsubscribeLang = i18n.subscribeLang(() => {
@@ -147,7 +163,9 @@ export function mountApp(root, options = {}) {
   });
 
   ctx.state.editorModuleReady = true;
-  root.replaceChildren(shell.root);
+  // Non-invasive mount: append a dedicated child instead of clearing the host container, so
+  // the editor never destroys content the host placed around the mount point.
+  root.appendChild(shell.root);
   ctx.notify();
 
   // Restore documents so a refresh keeps them: from a comparison record when `recordId` is
@@ -227,7 +245,51 @@ export function mountApp(root, options = {}) {
   };
   void restoreDocuments();
 
+  /** Flashes a temporary highlight on the paragraph the host wants called out. */
+  const flashBlock = (side, blockId) => {
+    const paneEl = ctx.runtime.paneEls[side];
+    if (!paneEl) return;
+    const el = paneEl.querySelector(`[data-paragraph-id="${blockId}"]`);
+    if (!el) return;
+    el.classList.add('cd-locate-flash');
+    window.setTimeout(() => {
+      el.classList.remove('cd-locate-flash');
+    }, 1200);
+  };
+
+  /**
+   * Scrolls both panes to the paragraph owned by `blockId` on `side`, resolving the paired
+   * paragraph on the other side from the diff mapping. Works even for paragraphs with no
+   * diff (the paired side just stays put when there is no mapping).
+   */
+  const locateByBlockId = (blockId, options = {}) => {
+    const side = options.side ?? 'left';
+    const result = ctx.state.diff;
+    const leftBlockId = side === 'left' ? blockId : (result?.rightToLeft.get(blockId) ?? null);
+    const rightBlockId =
+      side === 'right' ? blockId : (result?.leftToRight.get(blockId) ?? null);
+
+    if (ctx.state.leftEditor) {
+      actions.scrollToBlock('left', leftBlockId);
+      if (options.highlight !== false) flashBlock('left', leftBlockId);
+    }
+    if (ctx.state.rightEditor) {
+      actions.scrollToBlock('right', rightBlockId);
+      if (options.highlight !== false) flashBlock('right', rightBlockId);
+    }
+    emit.emit('locate', {
+      leftBlockId,
+      rightBlockId,
+      side,
+      requested: blockId,
+    });
+  };
+
   return {
+    getDiffState,
+    locateByBlockId,
+    on: emit.on,
+    off: emit.off,
     destroy() {
       unsubscribeLang();
       panes.destroyEditor(paneViews.left);
@@ -236,7 +298,9 @@ export function mountApp(root, options = {}) {
       actions.dispose();
       cards.dispose();
       sync.dispose();
+      // Remove only the node this editor appended; never touch the host container.
       shell.root.remove();
+      emit.emit('destroy');
     },
   };
 }

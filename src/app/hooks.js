@@ -9,6 +9,8 @@ export function createHooks() {
     onReady: () => {},
     onChange: () => {},
     onPaneLayout: () => {},
+    onDiffComputed: () => {},
+    onClickBlock: () => {},
     loadDocument: async () => {},
     scheduleCards: () => {},
     closeCards: () => {},

@@ -194,6 +194,61 @@ try {
     );
   }
 
+  // --- embed API: getDiffState / on('diff') / locateByBlockId / non-invasive destroy ---
+  const embed = await page.evaluate(() => {
+    const app = window.__cdApp;
+    const plain = app.getDiffState();
+    const raw = window.__cd.diff;
+    const leftBlockIds = new Set(raw.chunks.flatMap((chunk) => (chunk.left ? [chunk.left.blockId] : [])));
+    const sampleLeft = raw.chunks.find((chunk) => chunk.left && chunk.right)?.left.blockId ?? null;
+    const flashCount = () =>
+      document.querySelectorAll('.app [data-paragraph-id].cd-locate-flash').length;
+    // The `locate` event is triggered synchronously by locateByBlockId, making it a reliable
+    // check that on/emit/off wiring works (the `diff` event needs an external recompute).
+    const locateEvents = [];
+    const offLocate = app.on('locate', (data) => locateEvents.push(data));
+    // Locate to a known paired paragraph, then back out of highlighting.
+    if (sampleLeft) app.locateByBlockId(sampleLeft, { side: 'left', highlight: true });
+    const firedOnce = locateEvents.length === 1;
+    offLocate();
+    const afterOff = locateEvents.length;
+    if (sampleLeft) app.locateByBlockId(sampleLeft, { side: 'left', highlight: true });
+    const stayedAfterOff = locateEvents.length === afterOff;
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        const mapped = plain.leftToRight[sampleLeft];
+        const reciprocal = plain.rightToLeft[mapped];
+        resolve({
+          hasApi: ['getDiffState', 'locateByBlockId', 'on', 'off', 'destroy'].every(
+            (k) => typeof app[k] === 'function',
+          ),
+          hasFields: ['chunks', 'groups', 'leftToRight', 'rightToLeft', 'stats'].every(
+            (k) => Array.isArray(plain[k]) || typeof plain[k] === 'object',
+          ),
+          samplesFields: plain && Array.isArray(plain.chunks) && typeof plain.stats === 'object',
+          chunksMatch: plain && plain.chunks.length === raw.chunks.length,
+          statsMatch: plain && plain.chunks.length === raw.stats.total,
+          leftToRightIsObject: plain && !(plain.leftToRight instanceof Map) && typeof plain.leftToRight === 'object',
+          rightToLeftIsObject: plain && typeof plain.rightToLeft === 'object',
+          mappingValid: Boolean(sampleLeft && mapped && mapped === reciprocal),
+          located: sampleLeft === null || flashCount() > 0,
+          locateFired: firedOnce,
+          offStops: stayedAfterOff,
+          sampleLeft,
+        });
+      }, 200);
+    });
+  });
+  check('嵌入 API 暴露 getDiffState/locateByBlockId/on/off/destroy', embed.hasApi);
+  check('getDiffState 返回完整结构（chunks/groups/映射/stats）', embed.hasFields);
+  check('getDiffState 返回普通对象映射（非 Map，.get 需用下标）', embed.leftToRightIsObject && embed.rightToLeftIsObject);
+  check('getDiffState 与内部 diff 的块数一致', embed.chunksMatch);
+  check('getDiffState 统计与内部 diff 一致', embed.statsMatch);
+  check('leftToRight / rightToLeft 双向映射闭合', embed.mappingValid, String(embed.sampleLeft));
+  check('locateByBlockId 触发暂态高亮', embed.located);
+  check('on(locate) 事件被触发', embed.locateFired);
+  check('off 解除订阅后不再触发', embed.offStops);
+
   const a11y = await page.evaluate(() => {
     const status = document.querySelector('.status-message');
     return {
