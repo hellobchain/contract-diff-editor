@@ -8,17 +8,18 @@
 :root {
   color-scheme: light;
   /* Palette — deep ink + indigo, warm paper surfaces */
-  --bg: #eef0f3;
+  --bg: #edf0f4;
   --panel: #ffffff;
-  --panel-soft: #f8f9fb;
-  --border: #e2e5ea;
-  --border-strong: #d3d8e0;
-  --ink: #1a2233;
-  --ink-soft: #2b3446;
-  --muted: #5b6472;
-  --muted-2: #8a93a3;
+  --panel-soft: #f7f9fc;
+  --border: #e1e6ee;
+  --border-strong: #cfd7e3;
+  --ink: #172033;
+  --ink-soft: #28344c;
+  --muted: #5a667a;
+  --muted-2: #8894a6;
   --accent: #4f46e5;
   --accent-strong: #4338ca;
+  --accent-mid: #4c46b8;
   --accent-soft: #eef0fe;
   --accent-ink: #3730a3;
   --del: #dc2626;
@@ -27,15 +28,25 @@
   --add-soft: #f0fdf4;
   --warn: #d97706;
   --warn-soft: #fffbeb;
-  --header: #111827;
-  --header-ink: #f8fafc;
+  --header: #0c1220;
+  --header-ink: #f4f6fb;
+  --ink-grad: #2b2b6e;
+
+  /* Brand gradient — indigo sinking into deep indigo ink, steadier than generic purple */
+  --grad-brand: linear-gradient(135deg, #4f46e5 0%, #312e81 100%);
+  --grad-header: linear-gradient(180deg, #131c31 0%, #0a0f1d 100%);
+  /* Subtle grain for surface depth (tiny transparent noise, no FOUC) */
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+
   --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.06);
-  --shadow-md: 0 4px 16px rgba(17, 24, 39, 0.1);
-  --shadow-lg: 0 12px 32px rgba(17, 24, 39, 0.16);
+  --shadow-md: 0 6px 20px rgba(17, 24, 39, 0.1);
+  --shadow-lg: 0 16px 44px rgba(17, 24, 39, 0.18);
   --radius: 8px;
   --radius-sm: 6px;
-  --radius-lg: 12px;
+  --radius-lg: 14px;
   --font: 'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  /* Display type for brand headings — a steadier, document-grade sans with real character */
+  --font-display: 'Segoe UI Semibold', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
 }
 
 html,

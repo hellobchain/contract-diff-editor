@@ -33,15 +33,37 @@
    Header
    --------------------------------------------------------------------------- */
 .app .app-header {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 12px 20px;
-  background: linear-gradient(180deg, #141c2e 0%, var(--header) 100%);
+  padding: 13px 20px;
+  background: var(--grad-header);
   color: var(--header-ink);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   box-shadow: var(--shadow-sm);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+/* Grain + soft bottom cyan glow lifts the flat dark slab off the light canvas. */
+.app .app-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--noise);
+  pointer-events: none;
+  opacity: 0.6;
+}
+
+.app .app-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.55), transparent);
+  pointer-events: none;
 }
 
 .app .brand {
@@ -52,9 +74,10 @@
 
 .app .brand h1 {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 18px;
   font-weight: 700;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.6px;
   color: #fff;
 }
 
@@ -739,14 +762,29 @@
    Status bar
    --------------------------------------------------------------------------- */
 .app .status-bar {
+  position: relative;
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  padding: 7px 20px;
+  padding: 8px 20px;
   font-size: 12.5px;
-  background: var(--header);
+  background: var(--grad-header);
   color: #cbd5e1;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid rgba(99, 102, 241, 0.2);
+}
+
+.app .status-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--noise);
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+.app .status-message,
+.app .status-meta {
+  position: relative;
 }
 
 .app .status-message {
@@ -1073,22 +1111,34 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 14px 24px;
-  background: linear-gradient(180deg, #141c2e 0%, var(--header) 100%);
+  padding: 15px 24px;
+  background: var(--grad-header);
   color: var(--header-ink);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   box-shadow: var(--shadow-sm);
+  position: relative;
+}
+
+.page-head::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--noise);
+  pointer-events: none;
+  opacity: 0.6;
 }
 
 .page-head__mark {
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent) 0%, #7c3aed 100%);
+  background: var(--grad-brand);
   color: #fff;
-  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4);
+  box-shadow: 0 6px 16px rgba(60, 45, 170, 0.45);
   flex: none;
 }
 
@@ -1098,7 +1148,10 @@
 }
 
 .page-head__title {
+  position: relative;
+  z-index: 1;
   margin: 0;
+  font-family: var(--font-display);
   font-size: 17px;
   font-weight: 700;
   letter-spacing: 0.4px;
@@ -1106,6 +1159,8 @@
 }
 
 .page-head__subtitle {
+  position: relative;
+  z-index: 1;
   margin: 1px 0 0;
   font-size: 12px;
   opacity: 0.62;
@@ -1145,9 +1200,10 @@
 
 .upload-title {
   margin: 0;
-  font-size: 24px;
+  font-family: var(--font-display);
+  font-size: 25px;
   font-weight: 700;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.2px;
   color: var(--ink);
 }
 
@@ -1169,15 +1225,15 @@
   align-self: center;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), #7c3aed);
+  background: var(--grad-brand);
   color: #fff;
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.5px;
-  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+  box-shadow: 0 6px 16px rgba(60, 45, 170, 0.4);
   flex: none;
 }
 
@@ -1325,14 +1381,14 @@
   font-size: 15px;
   font-weight: 600;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), #6d28d9);
+  background: var(--grad-brand);
   border: 0;
-  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.35);
+  box-shadow: 0 6px 16px rgba(60, 45, 170, 0.35);
   transition: transform 0.12s ease, box-shadow 0.15s ease, opacity 0.15s ease;
 }
 
 .page button.upload-submit {
-  background: linear-gradient(135deg, var(--accent), #6d28d9);
+  background: var(--grad-brand);
   border: 0;
 }
 
@@ -1430,7 +1486,8 @@
 
 .records-title {
   margin: 0;
-  font-size: 20px;
+  font-family: var(--font-display);
+  font-size: 21px;
   font-weight: 700;
 }
 
@@ -1559,7 +1616,7 @@
 .records-similarity__fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), #7c3aed);
+  background: linear-gradient(90deg, var(--accent), var(--accent-mid));
 }
 
 .records-stats {
