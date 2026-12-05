@@ -53,7 +53,9 @@ APP_CORS_ORIGINS=* npm run server
 | `POST /api/records/:id/sides/:side` | 比对页编辑保存时把某侧写回记录自身             |
 | `POST /api/convert-docx`            | 把 `.doc` 转成 `.docx`（需服务端 LibreOffice） |
 
-错误响应统一为 `{ "error": "说明" }`。常见状态码：`400`（缺文件、非 DOCX、`rules` 非 JSON）、`404`（未知任务/接口/记录）、`405`（方法不符）、`409`（结果未就绪 / 删除进行中的任务）、`413`（超过上传上限）、`415`（非 multipart）、`422`（文档转换失败）、`503`（服务端未安装 LibreOffice）。
+错误响应统一为 `{ "error": "说明" }`。常见状态码：`400`（缺文件、非 DOCX、`rules` 非 JSON、multipart 字段数量超限）、`404`（未知任务/接口/记录）、`405`（方法不符）、`409`（结果未就绪 / 删除进行中的任务）、`413`（超过上传上限）、`415`（非 multipart）、`422`（文档转换失败）、`503`（服务端未安装 LibreOffice）。
+
+> multipart 请求的字段数量上限为 `16`；超过该上限的 `multipart/form-data` 请求会以 `400` 拒绝。各上传接口均遵循该限制。
 
 ---
 
