@@ -50,6 +50,8 @@ function buildPart(headers, data) {
  * Minimal `multipart/form-data` reader for the two-file upload: it walks the byte
  * delimiters, so binary payloads are never decoded.
  */
+const MAX_PARTS = 16;
+
 export function parseMultipart(body, contentType) {
   const boundaryMatch = /boundary\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(contentType);
   const boundary = boundaryMatch ? (boundaryMatch[1] ?? boundaryMatch[2] ?? '').trim() : '';
@@ -61,6 +63,9 @@ export function parseMultipart(body, contentType) {
   if (cursor < 0) throw new MultipartError('请求体不是合法的 multipart/form-data');
 
   while (cursor >= 0) {
+    if (parts.length >= MAX_PARTS) {
+      throw new MultipartError(`multipart 字段数量超限（最多 ${MAX_PARTS}）`);
+    }
     const afterDelimiter = cursor + delimiter.length;
     if (body.subarray(afterDelimiter, afterDelimiter + 2).toString('latin1') === '--') break;
     const headerStart = afterDelimiter + 2;

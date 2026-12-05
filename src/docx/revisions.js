@@ -208,29 +208,38 @@ export function generateRevisions(editedBytes, _originalBytes, steps, options) {
     const doc = new DOMParser().parseFromString(xml, 'application/xml');
     if (doc.getElementsByTagName('parsererror').length > 0 || !doc.documentElement) continue;
 
-    // Collect paragraphs in document order.
-    const paragraphs = [];
-    const collect = (node) => {
+    // Index paragraphs by block id (the same `0.<path>` scheme readParagraphs/walkPart uses),
+    // instead of by the document-wide index from toParaInfos. The steps fit only one story part,
+    // so a global index would shift and mis-map header/footer paragraphs.
+    const containerEls = new Set([
+      'document',
+      'body',
+      'tbl',
+      'tr',
+      'tc',
+      'contentControl',
+      'contentControlContent',
+      'revisionInsert',
+      'revisionMoveTo',
+    ]);
+    const byBlockId = new Map();
+    const walk = (node, path) => {
+      let index = -1;
       for (const child of Array.from(node.children)) {
+        index += 1;
+        const childPath = path === '' ? String(index) : `${path}.${index}`;
         if (child.localName === 'p') {
-          paragraphs.push(child);
-        } else if (
-          child.localName === 'body' ||
-          child.localName === 'tbl' ||
-          child.localName === 'tc' ||
-          child.localName === 'tr' ||
-          child.localName === 'sdt' ||
-          child.localName === 'sdtContent'
-        ) {
-          collect(child);
+          byBlockId.set(`${partName}#0.${childPath}`, child);
+        } else if (containerEls.has(child.localName)) {
+          walk(child, childPath);
         }
       }
     };
-    collect(doc.documentElement);
+    walk(doc.documentElement, '');
 
     for (const step of partSteps) {
       if (step.type === 'pair') {
-        const paragraph = paragraphs[step.right.index];
+        const paragraph = byBlockId.get(step.right.blockId);
         if (!paragraph) continue;
         generated += rewriteParagraph(
           paragraph,
@@ -240,7 +249,7 @@ export function generateRevisions(editedBytes, _originalBytes, steps, options) {
           options.author,
         );
       } else if (step.type === 'right') {
-        const paragraph = paragraphs[step.right.index];
+        const paragraph = byBlockId.get(step.right.blockId);
         if (!paragraph) continue;
         generated += wrapParagraph(paragraph, 'ins', idCounter, options.author);
       }

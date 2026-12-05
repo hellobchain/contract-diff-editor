@@ -64,17 +64,68 @@ export async function serveStatic(root, req, res, pathname) {
   }
 
   const extension = path.extname(target).toLowerCase();
-  res.writeHead(200, {
+  const size = info.size;
+  const baseHeaders = {
     'Content-Type': MIME[extension] ?? 'application/octet-stream',
-    'Content-Length': info.size,
+    'Accept-Ranges': 'bytes',
     'Cache-Control': HASHED_ASSET.test(path.basename(target))
       ? 'public, max-age=31536000, immutable'
       : 'no-cache',
-  });
+  };
+
+  // HTTP Range / 206 partial responses (single byte-range only, per RFC 7233).
+  const rangeHeader = req.headers.range;
+  const parsedRange = parseByteRange(rangeHeader, size);
+  if (rangeHeader && parsedRange === null) {
+    res.writeHead(416, {
+      ...baseHeaders,
+      'Content-Range': `bytes */${size}`,
+    });
+    res.end();
+    return true;
+  }
+
+  if (parsedRange) {
+    res.writeHead(206, {
+      ...baseHeaders,
+      'Content-Length': parsedRange.end - parsedRange.start + 1,
+      'Content-Range': `bytes ${parsedRange.start}-${parsedRange.end}/${size}`,
+    });
+  } else {
+    res.writeHead(200, { ...baseHeaders, 'Content-Length': size });
+  }
+
   if (req.method === 'HEAD') {
     res.end();
     return true;
   }
-  await pipeline(createReadStream(target), res);
+  const stream = parsedRange
+    ? createReadStream(target, { start: parsedRange.start, end: parsedRange.end })
+    : createReadStream(target);
+  await pipeline(stream, res);
   return true;
+}
+
+/**
+ * Parses a single `/^bytes=(\d*)-(\d*)$/` range clamped to the file size. Returns null for an
+ * unsatisfiable/unsupported range (so callers can reply 416), or { start, end } for a valid one.
+ */
+function parseByteRange(range, size) {
+  if (!range || Array.isArray(range)) return undefined; // absent, or slash-separated in HTTP2
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  if (!match) return null;
+  const startText = match[1];
+  const endText = match[2];
+  if (startText === '' && endText === '') return null;
+  if (startText === '') {
+    // Suffix range: last N bytes.
+    const suffix = Number(endText);
+    if (!Number.isFinite(suffix) || suffix <= 0) return null;
+    const start = Math.max(0, size - suffix);
+    return { start, end: size - 1 };
+  }
+  const start = Number(startText);
+  const end = endText === '' ? size - 1 : Number(endText);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= size) return null;
+  return { start, end: Math.min(end, size - 1) };
 }

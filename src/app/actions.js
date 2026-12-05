@@ -17,7 +17,9 @@ function download(blob, fileName) {
   link.href = url;
   link.download = fileName;
   link.click();
-  URL.revokeObjectURL(url);
+  // Revoke on the next macrotask instead of synchronously: some browsers (Firefox) resolve the
+  // download from the same blob after click(), and an immediate revoke can abort the save.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function createActions(ctx, sync) {
@@ -398,8 +400,10 @@ export function createActions(ctx, sync) {
     const bytes = saved;
     if (side === 'left') state.leftBytes = bytes;
     else state.rightBytes = bytes;
-    state.dirty[side] = false;
     await saveSide(side, { name, bytes, originalBytes: state.originalBytes[side] ?? bytes });
+    // Clear dirty only after the store write-back has succeeded, so a failed save leaves the
+    // manual-save button enabled and lets the user retry.
+    state.dirty[side] = false;
     return true;
   };
 
@@ -428,12 +432,12 @@ export function createActions(ctx, sync) {
     notify();
   };
 
-  /** Debounced autosave; failures are silent so typing is never interrupted. */
+  /** Debounced per-side autosave; failures are silent so typing is never interrupted. */
   const scheduleAutosave = (side) => {
     if (!state.autosaveEnabled[side]) return;
-    if (runtime.autosaveTimer) window.clearTimeout(runtime.autosaveTimer);
-    runtime.autosaveTimer = window.setTimeout(() => {
-      runtime.autosaveTimer = 0;
+    if (runtime.autosaveTimers[side]) window.clearTimeout(runtime.autosaveTimers[side]);
+    runtime.autosaveTimers[side] = window.setTimeout(() => {
+      runtime.autosaveTimers[side] = 0;
       void persistSide(side).catch(() => {
         // Best-effort; the dirty flag stays set so a manual save can retry.
       });
@@ -481,10 +485,14 @@ export function createActions(ctx, sync) {
    * the file-open flow and the compare page (which loads bytes from a stored record).
    */
   const loadRecordBytes = async (side, bytes, name) => {
+    // Guard against a newer open of the same side clobbering this one: bump the per-side token
+    // and, once the async imports resolve, bail if a newer open has already started.
+    const token = ++runtime.loadToken[side];
     const [{ inspectReview }, { readParagraphFormats }] = await Promise.all([
       import('../docx/review'),
       import('../docx/format'),
     ]);
+    if (token !== runtime.loadToken[side]) return;
     const meta = inspectReview(bytes);
     const hasRevisions = meta.revisions > 0;
     const formats = hasRevisions ? null : readParagraphFormats(bytes);
@@ -770,13 +778,21 @@ export function createActions(ctx, sync) {
     recompute();
   };
 
+  let companyDebounceTimer = 0;
+
   const onCompanyInput = (value) => {
     state.companyText = value;
     state.rules.companyKeywords = value
       .split(/[,，;；\s]+/)
       .map((word) => word.trim())
       .filter(Boolean);
-    recompute();
+    // Company keywords are high-frequency text input; debounce the full recompute just like
+    // content edits (350ms) instead of recomputing on every keystroke.
+    if (companyDebounceTimer) window.clearTimeout(companyDebounceTimer);
+    companyDebounceTimer = window.setTimeout(() => {
+      companyDebounceTimer = 0;
+      recompute(false);
+    }, 350);
   };
 
   const onLangChange = (code) => {
@@ -815,9 +831,9 @@ export function createActions(ctx, sync) {
 
   const toggleAutosave = (side) => {
     state.autosaveEnabled[side] = !state.autosaveEnabled[side];
-    if (!state.autosaveEnabled[side] && runtime.autosaveTimer) {
-      window.clearTimeout(runtime.autosaveTimer);
-      runtime.autosaveTimer = 0;
+    if (!state.autosaveEnabled[side] && runtime.autosaveTimers[side]) {
+      window.clearTimeout(runtime.autosaveTimers[side]);
+      runtime.autosaveTimers[side] = 0;
     }
     notify();
   };
@@ -878,8 +894,12 @@ export function createActions(ctx, sync) {
   const dispose = () => {
     if (runtime.debounceTimer) window.clearTimeout(runtime.debounceTimer);
     runtime.debounceTimer = 0;
-    if (runtime.autosaveTimer) window.clearTimeout(runtime.autosaveTimer);
-    runtime.autosaveTimer = 0;
+    if (companyDebounceTimer) window.clearTimeout(companyDebounceTimer);
+    companyDebounceTimer = 0;
+    for (const side of ['left', 'right']) {
+      if (runtime.autosaveTimers[side]) window.clearTimeout(runtime.autosaveTimers[side]);
+      runtime.autosaveTimers[side] = 0;
+    }
     highlightToken += 1;
   };
 

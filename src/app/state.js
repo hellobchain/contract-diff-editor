@@ -51,11 +51,13 @@ export function createStore(lang, options = {}) {
     paneScroll: { left: 0, right: 0 },
     syncHandle: null,
     debounceTimer: 0,
-    autosaveTimer: 0,
+    autosaveTimers: { left: 0, right: 0 },
     cardFrame: 0,
     pressedBlockId: null,
     /** Monotonic token; guards stale remote diffs from overwriting newer open/rule state. */
     diffToken: 0,
+    /** Per-side monotonic token; keeps an older loadRecordBytes from overwriting a newer open. */
+    loadToken: { left: 0, right: 0 },
   };
 
   const listeners = new Set();

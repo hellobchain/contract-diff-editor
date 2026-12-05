@@ -165,11 +165,65 @@ function sectionSimilarity(a, b, rules) {
   return textSimilarity(at, bt, rules);
 }
 
+/**
+ * Greedy fallback for very large section lists, mirroring alignGreedy for paragraphs but
+ * judging sections by their aggregated text similarity. Avoids the O(n·m) similarity matrix and
+ * full DP that alignSections would otherwise build for documents with thousands of sections.
+ */
+function alignSectionsGreedy(left, right, rules) {
+  const steps = [];
+  let i = 0;
+  let j = 0;
+  while (i < left.length && j < right.length) {
+    const sim = sectionSimilarity(left[i], right[j], rules);
+    if (sim >= 0.25) {
+      steps.push({ type: 'pair', left: left[i], right: right[j] });
+      i++;
+      j++;
+      continue;
+    }
+    let bestRightAhead = 0;
+    let bestRightScore = 0;
+    for (let k = 1; k <= 4 && j + k < right.length; k++) {
+      const score = sectionSimilarity(left[i], right[j + k], rules);
+      if (score > bestRightScore) {
+        bestRightScore = score;
+        bestRightAhead = k;
+      }
+    }
+    let bestLeftAhead = 0;
+    let bestLeftScore = 0;
+    for (let k = 1; k <= 4 && i + k < left.length; k++) {
+      const score = sectionSimilarity(left[i + k], right[j], rules);
+      if (score > bestLeftScore) {
+        bestLeftScore = score;
+        bestLeftAhead = k;
+      }
+    }
+    if (bestRightScore >= 0.4 && bestRightScore >= bestLeftScore) {
+      for (let k = 0; k < bestRightAhead; k++) steps.push({ type: 'right', right: right[j + k] });
+      j += bestRightAhead;
+    } else if (bestLeftScore >= 0.4) {
+      for (let k = 0; k < bestLeftAhead; k++) steps.push({ type: 'left', left: left[i + k] });
+      i += bestLeftAhead;
+    } else {
+      steps.push({ type: 'left', left: left[i] });
+      steps.push({ type: 'right', right: right[j] });
+      i++;
+      j++;
+    }
+  }
+  while (i < left.length) steps.push({ type: 'left', left: left[i++] });
+  while (j < right.length) steps.push({ type: 'right', right: right[j++] });
+  return steps;
+}
+
 function alignSections(left, right, rules) {
   const n = left.length;
   const m = right.length;
   if (n === 0) return right.map((section) => ({ type: 'right', right: section }));
   if (m === 0) return left.map((section) => ({ type: 'left', left: section }));
+  if (n * m > MAX_DP_CELLS) return alignSectionsGreedy(left, right, rules);
 
   const sims = Array.from({ length: n }, () => new Array(m).fill(0));
   for (let i = 0; i < n; i++) {

@@ -290,6 +290,9 @@ export function mountApp(root, options = {}) {
   const flashBlock = (side, blockId) => {
     const paneEl = ctx.runtime.paneEls[side];
     if (!paneEl) return;
+    // blockId may surface from the host; only build a selector from a token-shaped value so a
+    // malformed id can't inject selector syntax or throw a SyntaxError.
+    if (typeof blockId !== 'string' || !/^[A-Za-z0-9/._:-]+$/.test(blockId)) return;
     const el = paneEl.querySelector(`[data-paragraph-id="${blockId}"]`);
     if (!el) return;
     el.classList.add('cd-locate-flash');

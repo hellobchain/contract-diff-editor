@@ -26,8 +26,10 @@ export function formatKey(format) {
     format.lineSpacing ?? '',
     format.numbering ?? '',
   ].join('|');
-  const runKeys = new Set(format.runs.map(runKey));
-  return `${paragraphKey}::${[...runKeys].sort().join(';')}`;
+  // Keep the ordered run sequence (not a Set) so that changes in *where* a run style sits within
+  // the paragraph (e.g. bold on the first half vs the second) are not collapsed into the same key.
+  const runKeys = format.runs.map(runKey).join(';');
+  return `${paragraphKey}::${runKeys}`;
 }
 
 export function paragraphFormatsEqual(left, right) {
