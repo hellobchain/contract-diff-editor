@@ -144,9 +144,13 @@ function pageHead() {
   subtitle.textContent = '双屏 DOCX 对照 · 差异定位 · 接受/拒绝闭环';
   const text = document.createElement('div');
   text.append(title, subtitle);
+  const recordsBtn = document.createElement('button');
+  recordsBtn.className = 'page-head__action';
+  recordsBtn.textContent = '比对记录';
+  recordsBtn.addEventListener('click', () => navigate({ name: 'records' }));
   const head = document.createElement('header');
   head.className = 'page-head';
-  head.append(mark, text);
+  head.append(mark, text, recordsBtn);
   return head;
 }
 
