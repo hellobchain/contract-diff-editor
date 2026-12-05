@@ -6,6 +6,7 @@ import { computeSimilarity } from '../diff/similarity.js';
 import { isComparableBlockId } from '../docx/body.js';
 import { buildParaIdMap } from '../docx/paraIds.js';
 import { msg } from '../i18nMessage.js';
+import { createDiffApi } from './diffApi.js';
 import { createDocApi } from './docApi.js';
 import { activeChunk, activeIndex, anchorBlockId, chunkStoryOf, snippet } from './derive.js';
 
@@ -24,6 +25,7 @@ export function createActions(ctx, sync) {
   const { state, runtime, hooks, notify } = ctx;
   const t = ctx.i18n.t;
   const docApi = createDocApi();
+  const diffApi = createDiffApi();
   let highlightToken = 0;
 
   /** Repaints the diff highlights; the module is loaded lazily to keep it out of the entry chunk. */
@@ -52,41 +54,17 @@ export function createActions(ctx, sync) {
       });
   };
 
-  const recompute = (announceEmpty = true) => {
-    const left = state.leftEditor;
-    const right = state.rightEditor;
-    if (!left || !right) {
-      state.diff = null;
-      state.similarity = null;
-      runtime.paraIdMaps.left = new Map();
-      runtime.paraIdMaps.right = new Map();
-      applyHighlights();
-      notify();
-      hooks.onDiffComputed?.();
-      return;
-    }
-
-    const includeStory = state.includeHeadersFooters;
-    const leftParas = toParaInfos(
-      left.getParagraphs().filter((para) => isComparableBlockId(para.blockId, includeStory)),
-    );
-    const rightParas = toParaInfos(
-      right.getParagraphs().filter((para) => isComparableBlockId(para.blockId, includeStory)),
-    );
+  /**
+   * Post-diff housekeeping shared by the local and remote paths: index the editor paragraphs,
+   * filter kept-left to surviving chunks, pick an active chunk, repaint highlights and notify.
+   * `result` comes from `computeScopedDiff` (local) or the remote /diff endpoint (remote).
+   */
+  const settleDiff = (result, announceEmpty, leftParas, rightParas) => {
     state.paragraphCounts.left = leftParas.length;
     state.paragraphCounts.right = rightParas.length;
-    runtime.paraIdMaps.left = buildParaIdMap(left, leftParas);
-    runtime.paraIdMaps.right = buildParaIdMap(right, rightParas);
+    runtime.paraIdMaps.left = buildParaIdMap(state.leftEditor, leftParas);
+    runtime.paraIdMaps.right = buildParaIdMap(state.rightEditor, rightParas);
 
-    const result = computeScopedDiff(
-      leftParas,
-      rightParas,
-      state.rules,
-      runtime.formatMaps.left && runtime.formatMaps.right
-        ? { left: runtime.formatMaps.left, right: runtime.formatMaps.right }
-        : undefined,
-      includeStory,
-    );
     state.diff = result;
     state.similarity = computeSimilarity(result.chunks, leftParas, rightParas);
 
@@ -112,6 +90,83 @@ export function createActions(ctx, sync) {
     applyHighlights();
     notify();
     hooks.onDiffComputed?.();
+  };
+
+  const readComparableParagraphs = () => {
+    const includeStory = state.includeHeadersFooters;
+    const leftParas = toParaInfos(
+      (state.leftEditor?.getParagraphs() ?? []).filter((para) =>
+        isComparableBlockId(para.blockId, includeStory),
+      ),
+    );
+    const rightParas = toParaInfos(
+      (state.rightEditor?.getParagraphs() ?? []).filter((para) =>
+        isComparableBlockId(para.blockId, includeStory),
+      ),
+    );
+    return { leftParas, rightParas, includeStory };
+  };
+
+  const recompute = (announceEmpty = true) => {
+    const left = state.leftEditor;
+    const right = state.rightEditor;
+    if (!left || !right) {
+      state.diff = null;
+      state.similarity = null;
+      runtime.paraIdMaps.left = new Map();
+      runtime.paraIdMaps.right = new Map();
+      applyHighlights();
+      notify();
+      hooks.onDiffComputed?.();
+      return;
+    }
+
+    if (state.diffMode === 'remote') {
+      // Remote compare: export the editors' current bytes, ask the backend, then settle when it
+      // answers. A monotonically increasing token keeps a slow old response from clobbering a
+      // newer open/rule state. While waiting, the diff stays null (or stale) until it lands, but
+      // each new recompute bumps the token so only the latest answer is applied.
+      const token = ++runtime.diffToken;
+      const { leftParas, rightParas, includeStory } = readComparableParagraphs();
+      Promise.all([left.save(), right.save()])
+        .then(([leftBytes, rightBytes]) => {
+          if (token !== runtime.diffToken) return;
+          return diffApi.compare(leftBytes, rightBytes, {
+            leftName: state.leftName,
+            rightName: state.rightName,
+            rules: { ...state.rules },
+            includeHeadersFooters: includeStory,
+          });
+        })
+        .then((result) => {
+          if (!result || token !== runtime.diffToken) return; // superseded by a newer recompute
+          settleDiff(result, announceEmpty, leftParas, rightParas);
+        })
+        .catch((error) => {
+          if (token !== runtime.diffToken) return;
+          state.diff = null;
+          state.similarity = null;
+          state.statusMessage = msg('msg.diffRemoteFailed', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+          applyHighlights();
+          notify();
+          hooks.onDiffComputed?.();
+        });
+      return;
+    }
+
+    const { leftParas, rightParas, includeStory } = readComparableParagraphs();
+    const result = computeScopedDiff(
+      leftParas,
+      rightParas,
+      state.rules,
+      runtime.formatMaps.left && runtime.formatMaps.right
+        ? { left: runtime.formatMaps.left, right: runtime.formatMaps.right }
+        : undefined,
+      includeStory,
+    );
+    settleDiff(result, announceEmpty, leftParas, rightParas);
   };
 
   const scheduleRecompute = () => {

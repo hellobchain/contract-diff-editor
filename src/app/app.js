@@ -19,7 +19,11 @@ export function mountApp(root, options = {}) {
     lang: options.lang,
     storageKey: options.persistLang === false ? null : undefined,
   });
-  const store = createStore(i18n.getLang());
+  const diffMode =
+    options.diffMode ??
+    (typeof window !== 'undefined' ? window.__CONTRACT_DIFF_API__?.diffMode : null) ??
+    'local';
+  const store = createStore(i18n.getLang(), { diffMode });
   const hooks = createHooks();
   const emit = createEmitter();
   const ctx = {

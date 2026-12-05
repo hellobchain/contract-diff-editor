@@ -113,6 +113,7 @@ const zh = {
   'msg.onlyDocx': '仅支持 .docx / .doc 文件',
   'msg.readFailed': '读取文件失败：{error}',
   'msg.convertFailed': '文档转换失败：{error}（.doc 需服务端 LibreOffice 转换，也可在 Word 中另存为 .docx）',
+  'msg.diffRemoteFailed': '比对服务调用失败：{error}',
   'msg.loaded': '已加载{side}侧文档：{name}{note}',
   'msg.side.left': '左',
   'msg.side.right': '右',
@@ -336,6 +337,7 @@ const en = {
   'msg.readFailed': 'Failed to read file: {error}',
   'msg.convertFailed':
     'Failed to convert document: {error} (.doc needs server-side LibreOffice; you can also save it as .docx in Word)',
+  'msg.diffRemoteFailed': 'Compare service call failed: {error}',
   'msg.loaded': 'Loaded the {side} document: {name}{note}',
   'msg.side.left': 'left',
   'msg.side.right': 'right',

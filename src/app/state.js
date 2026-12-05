@@ -5,8 +5,10 @@ import { msg } from '../i18nMessage.js';
 
 /** Bookkeeping that never reaches the DOM directly. */
 
-export function createStore(lang) {
+export function createStore(lang, options = {}) {
   const state = {
+    /** Where the diff comes from: 'local' (built-in engine) or 'remote' (third-party /diff endpoint). */
+    diffMode: options.diffMode ?? 'local',
     lang,
     leftBytes: null,
     rightBytes: null,
@@ -50,6 +52,8 @@ export function createStore(lang) {
     autosaveTimer: 0,
     cardFrame: 0,
     pressedBlockId: null,
+    /** Monotonic token; guards stale remote diffs from overwriting newer open/rule state. */
+    diffToken: 0,
   };
 
   const listeners = new Set();
