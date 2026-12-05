@@ -38,31 +38,32 @@
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 13px 20px;
+  padding: 14px 20px;
   background: var(--grad-header);
   color: var(--header-ink);
   box-shadow: var(--shadow-sm);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  border-bottom: 1px solid rgba(176, 141, 62, 0.28);
 }
 
-/* Grain + soft bottom cyan glow lifts the flat dark slab off the light canvas. */
+/* Grain over the dossier cover; overflow hidden keeps it clipped to the bar. */
 .app .app-header::before {
   content: '';
   position: absolute;
   inset: 0;
   background-image: var(--noise);
   pointer-events: none;
-  opacity: 0.6;
+  opacity: 0.7;
 }
 
+/* Gold hairline — the "case-file" accent that lifts the cover off the paper. */
 .app .app-header::after {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -1px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.55), transparent);
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--gold) 18%, var(--gold) 82%, transparent);
   pointer-events: none;
 }
 
@@ -75,9 +76,9 @@
 .app .brand h1 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
   color: #fff;
 }
 
@@ -192,7 +193,7 @@
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
-  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 1px 2px rgba(47, 107, 79, 0.3);
 }
 
 .app button.primary:hover:not(:disabled) {
@@ -206,7 +207,7 @@
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
-  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 1px 2px rgba(47, 107, 79, 0.3);
 }
 
 .app button.toggle[aria-pressed='true']:hover:not(:disabled),
@@ -289,13 +290,13 @@
 
 .app .chip--format {
   background: var(--accent-soft);
-  border-color: #c7d2fe;
+  border-color: #cfe3d6;
   color: var(--accent-ink);
 }
 
 .app .chip--kept {
   background: var(--accent-soft);
-  border-color: #c7d2fe;
+  border-color: #cfe3d6;
   color: var(--accent-ink);
 }
 
@@ -369,7 +370,7 @@
 .app .company-input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
+  box-shadow: 0 0 0 3px rgba(47, 107, 79, 0.15);
 }
 
 /* ---------------------------------------------------------------------------
@@ -508,7 +509,7 @@
 
 .app .pane-save {
   background: var(--accent-soft);
-  border-color: #c7d2fe;
+  border-color: #cfe3d6;
   color: var(--accent-ink);
   font-weight: 600;
 }
@@ -525,8 +526,8 @@
 }
 
 .app .pane-save:hover:not(:disabled) {
-  background: #e0e7ff;
-  border-color: #a5b4fc;
+  background: #dcebe1;
+  border-color: #b3d4bf;
 }
 
 .app .pane-dirty {
@@ -632,7 +633,7 @@
   text-align: center;
   padding: 0 32px;
   background:
-    radial-gradient(circle at 50% 42%, rgba(79, 70, 229, 0.05), transparent 62%),
+    radial-gradient(circle at 50% 42%, rgba(47, 107, 79, 0.05), transparent 62%),
     var(--panel);
 }
 
@@ -770,7 +771,7 @@
   font-size: 12.5px;
   background: var(--grad-header);
   color: #cbd5e1;
-  border-top: 1px solid rgba(99, 102, 241, 0.2);
+  border-top: 1px solid rgba(176, 141, 62, 0.3);
 }
 
 .app .status-bar::before {
@@ -827,17 +828,17 @@
 }
 
 .app .cd-diff-format {
-  text-decoration: underline dotted rgba(79, 70, 229, 0.95);
+  text-decoration: underline dotted rgba(47, 107, 79, 0.95);
   text-underline-offset: 3px;
-  background: rgba(79, 70, 229, 0.08);
+  background: rgba(47, 107, 79, 0.08);
   border-radius: 2px;
 }
 
 .app .cd-diff-focus {
-  outline: 2px solid rgba(79, 70, 229, 0.65);
+  outline: 2px solid rgba(47, 107, 79, 0.65);
   outline-offset: 1px;
   border-radius: 3px;
-  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.12);
+  box-shadow: 0 0 0 4px rgba(47, 107, 79, 0.12);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1091,7 +1092,7 @@
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
-  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 1px 2px rgba(47, 107, 79, 0.3);
 }
 
 .page button.primary:hover:not(:disabled) {
@@ -1114,7 +1115,7 @@
   padding: 15px 24px;
   background: var(--grad-header);
   color: var(--header-ink);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  border-bottom: 1px solid rgba(176, 141, 62, 0.28);
   box-shadow: var(--shadow-sm);
   position: relative;
 }
@@ -1125,7 +1126,19 @@
   inset: 0;
   background-image: var(--noise);
   pointer-events: none;
-  opacity: 0.6;
+  opacity: 0.7;
+}
+
+/* Gold hairline under the dossier cover. */
+.page-head::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--gold) 18%, var(--gold) 82%, transparent);
+  pointer-events: none;
 }
 
 .page-head__mark {
@@ -1138,7 +1151,7 @@
   border-radius: 10px;
   background: var(--grad-brand);
   color: #fff;
-  box-shadow: 0 6px 16px rgba(60, 45, 170, 0.45);
+  box-shadow: 0 6px 16px rgba(28, 58, 44, 0.45);
   flex: none;
 }
 
@@ -1152,9 +1165,9 @@
   z-index: 1;
   margin: 0;
   font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: 0.4px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
   color: #fff;
 }
 
@@ -1199,8 +1212,8 @@
   padding: 32px 24px;
   gap: 20px;
   background:
-    radial-gradient(1000px 480px at 50% -12%, rgba(79, 70, 229, 0.12), transparent 62%),
-    radial-gradient(700px 360px at 88% 110%, rgba(124, 58, 237, 0.08), transparent 60%),
+    radial-gradient(1000px 480px at 50% -12%, rgba(47, 107, 79, 0.12), transparent 62%),
+    radial-gradient(700px 360px at 88% 110%, rgba(176, 141, 62, 0.1), transparent 60%),
     var(--bg);
 }
 
@@ -1212,7 +1225,7 @@
   padding: 34px 36px 30px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
 }
 
@@ -1224,9 +1237,9 @@
 .upload-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 25px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
   color: var(--ink);
 }
 
@@ -1256,7 +1269,7 @@
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.5px;
-  box-shadow: 0 6px 16px rgba(60, 45, 170, 0.4);
+  box-shadow: 0 6px 16px rgba(28, 58, 44, 0.4);
   flex: none;
 }
 
@@ -1286,13 +1299,13 @@
 
 .upload-field:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.14);
+  box-shadow: 0 0 0 4px rgba(47, 107, 79, 0.14);
 }
 
 .upload-field--dragover {
   border-color: var(--accent);
   background: var(--accent-soft);
-  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.18);
+  box-shadow: 0 0 0 4px rgba(47, 107, 79, 0.18);
   transform: scale(1.01);
 }
 
@@ -1406,7 +1419,7 @@
   border-radius: 10px;
   background: var(--grad-brand);
   border: 0;
-  box-shadow: 0 6px 16px rgba(60, 45, 170, 0.35);
+  box-shadow: 0 6px 16px rgba(28, 58, 44, 0.35);
   transition: transform 0.12s ease, box-shadow 0.15s ease, opacity 0.15s ease;
 }
 
@@ -1417,7 +1430,7 @@
 
 .upload-submit:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.42);
+  box-shadow: 0 8px 20px rgba(47, 107, 79, 0.42);
 }
 
 .upload-submit:active:not(:disabled) {
@@ -1510,8 +1523,9 @@
 .records-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 21px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
 }
 
 .records-subtitle {
@@ -1723,6 +1737,6 @@
 
 /* Temporary locate flash applied (and removed ~1.2s later) by the embed `locateByBlockId` API. */
 .app [data-paragraph-id].cd-locate-flash {
-  background-color: rgba(37, 99, 235, 0.18) !important;
+  background-color: rgba(47, 107, 79, 0.18) !important;
   transition: background-color 0.18s ease;
 }

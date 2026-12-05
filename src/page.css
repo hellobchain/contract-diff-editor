@@ -7,46 +7,62 @@
 
 :root {
   color-scheme: light;
-  /* Palette — deep ink + indigo, warm paper surfaces */
-  --bg: #edf0f4;
-  --panel: #ffffff;
-  --panel-soft: #f7f9fc;
-  --border: #e1e6ee;
-  --border-strong: #cfd7e3;
-  --ink: #172033;
-  --ink-soft: #28344c;
-  --muted: #5a667a;
-  --muted-2: #8894a6;
-  --accent: #4f46e5;
-  --accent-strong: #4338ca;
-  --accent-mid: #4c46b8;
-  --accent-soft: #eef0fe;
-  --accent-ink: #3730a3;
-  --del: #dc2626;
-  --del-soft: #fef2f2;
-  --add: #16a34a;
-  --add-soft: #f0fdf4;
-  --warn: #d97706;
-  --warn-soft: #fffbeb;
-  --header: #0c1220;
-  --header-ink: #f4f6fb;
-  --ink-grad: #2b2b6e;
+  /* ============================================================
+     "法务纸张 · 编辑审阅台" — warm paper, ink-green dossier cover,
+     serif display type, red-pen annotation semantics.
+     ============================================================ */
+  /* Paper surfaces — warm cream, like a real contract sheet */
+  --bg: #f4efe4;
+  --panel: #fffdf7;
+  --panel-soft: #faf5ea;
+  --border: #e6ddca;
+  --border-strong: #d6c9ae;
 
-  /* Brand gradient — indigo sinking into deep indigo ink, steadier than generic purple */
-  --grad-brand: linear-gradient(135deg, #4f46e5 0%, #312e81 100%);
-  --grad-header: linear-gradient(180deg, #131c31 0%, #0a0f1d 100%);
+  /* Ink — deep warm charcoal, softer than pure black */
+  --ink: #23201a;
+  --ink-soft: #3a352c;
+  --muted: #6b6355;
+  --muted-2: #9a907d;
+
+  /* Accent — dossier green (ink-green), steadier than blue SaaS */
+  --accent: #2f6b4f;
+  --accent-strong: #24563f;
+  --accent-mid: #3a7a5c;
+  --accent-soft: #e7f0e9;
+  --accent-ink: #1f4a36;
+
+  /* Annotation semantics — red-pen delete, green-pen add, amber modify */
+  --del: #c0392b;
+  --del-soft: #fbeae7;
+  --add: #2e7d4f;
+  --add-soft: #e9f4ec;
+  --warn: #b07a1e;
+  --warn-soft: #faf0dc;
+
+  /* Dossier cover — deep ink-green with a gold hairline */
+  --header: #14241c;
+  --header-ink: #f3efe4;
+  --gold: #b08d3e;
+  --gold-soft: rgba(176, 141, 62, 0.55);
+
+  --grad-brand: linear-gradient(135deg, #2f6b4f 0%, #1c3a2c 100%);
+  --grad-header: linear-gradient(180deg, #1a2f24 0%, #0e1b14 100%);
   /* Subtle grain for surface depth (tiny transparent noise, no FOUC) */
-  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
 
-  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.06);
-  --shadow-md: 0 6px 20px rgba(17, 24, 39, 0.1);
-  --shadow-lg: 0 16px 44px rgba(17, 24, 39, 0.18);
+  --shadow-sm: 0 1px 2px rgba(35, 32, 26, 0.06);
+  --shadow-md: 0 6px 20px rgba(35, 32, 26, 0.1);
+  --shadow-lg: 0 16px 44px rgba(35, 32, 26, 0.16);
+
+  /* Unified radius scale */
+  --radius-sm: 4px;
   --radius: 8px;
-  --radius-sm: 6px;
   --radius-lg: 14px;
+
+  /* Body — clean humanist sans for long-form reading */
   --font: 'Segoe UI', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
-  /* Display type for brand headings — a steadier, document-grade sans with real character */
-  --font-display: 'Segoe UI Semibold', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+  /* Display — serif for document-grade headings (legal-document feel) */
+  --font-display: Georgia, 'Songti SC', 'SimSun', 'Times New Roman', serif;
 }
 
 html,
