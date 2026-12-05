@@ -373,20 +373,17 @@ export function createActions(ctx, sync) {
   const AUTOSAVE_DELAY = 2000;
 
   /**
-   * Persists a side's bytes, routing to the record's own directory when this view opened a
-   * record (so several people editing different records never touch a shared /sides), otherwise
-   * to the shared current-session store. When writing to a record, the freshly recomputed
-   * similarity/stats travel along so the list page reflects the edited content. Throws on
-   * failure so callers can surface it.
+   * Persists a side's bytes back into the record this view opened. There is no shared side-store:
+   * when the view has no recordId (a backend-less embed), persistence is a no-op — edits stay in
+   * memory only, never written to any shared location, so separate sessions never collide.
+   * Throws on failure so callers can surface it (only when a record is present).
    */
   const saveSide = (side, doc) => {
-    if (state.recordId) {
-      return recordApi.save(state.recordId, side, doc, {
-        similarity: state.similarity,
-        stats: state.diff?.stats,
-      });
-    }
-    return docApi.save(side, doc);
+    if (!state.recordId) return Promise.resolve();
+    return recordApi.save(state.recordId, side, doc, {
+      similarity: state.similarity,
+      stats: state.diff?.stats,
+    });
   };
 
   /**

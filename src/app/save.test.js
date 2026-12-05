@@ -9,15 +9,14 @@ import { createScrollSync } from './sync.js';
 // the node test environment.
 globalThis.window = globalThis;
 
-// Mock the server-side document API so saves are captured instead of hitting the network.
+// Mock the record API so record-scoped saves are captured instead of hitting the network.
+// Since A1 removes the shared side-store, saves persist into the record's own directory only.
 const saveMock = vi.fn();
 vi.mock('./docApi', () => ({
-  createDocApi: () => ({
-    save: saveMock,
-    load: vi.fn().mockResolvedValue(null),
-    clear: vi.fn(),
-    convert: vi.fn(),
-  }),
+  createDocApi: () => ({ convert: vi.fn() }),
+}));
+vi.mock('./recordApi', () => ({
+  createRecordApi: () => ({ save: saveMock }),
 }));
 
 function makeContext() {
@@ -68,6 +67,7 @@ describe('save actions', () => {
 
   it('persistSide saves editor bytes, clears dirty, and keeps the original baseline', async () => {
     const bytes = new ArrayBuffer(8);
+    ctx.state.recordId = 'rec-1';
     ctx.state.leftEditor = mockEditor(bytes);
     ctx.state.leftName = 'old.docx';
     ctx.state.originalBytes.left = new ArrayBuffer(4);
@@ -76,12 +76,29 @@ describe('save actions', () => {
     await actions.handleSave('left');
 
     expect(saveMock).toHaveBeenCalledTimes(1);
-    const [side, doc] = saveMock.mock.calls[0];
+    const [id, side, doc] = saveMock.mock.calls[0];
+    expect(id).toBe('rec-1');
     expect(side).toBe('left');
     expect(doc.name).toBe('old.docx');
     expect(doc.bytes).toBe(bytes);
     // The original baseline is preserved.
     expect(doc.originalBytes).toBe(ctx.state.originalBytes.left);
+    expect(ctx.state.dirty.left).toBe(false);
+    expect(ctx.state.leftBytes).toBe(bytes);
+  });
+
+  it('persistSide is a no-op when there is no record (backend-less embed, not shared /sides)', async () => {
+    const bytes = new ArrayBuffer(8);
+    ctx.state.leftEditor = mockEditor(bytes);
+    ctx.state.leftName = 'old.docx';
+    ctx.state.originalBytes.left = new ArrayBuffer(4);
+    ctx.state.dirty.left = true;
+
+    await actions.handleSave('left');
+
+    // Nothing persisted anywhere — no shared side store.
+    expect(saveMock).not.toHaveBeenCalled();
+    // Local state still updated.
     expect(ctx.state.dirty.left).toBe(false);
     expect(ctx.state.leftBytes).toBe(bytes);
   });
@@ -100,6 +117,7 @@ describe('save actions', () => {
 
   it('scheduleAutosave debounces and saves after the delay', async () => {
     const bytes = new ArrayBuffer(8);
+    ctx.state.recordId = 'rec-1';
     ctx.state.leftEditor = mockEditor(bytes);
     ctx.state.leftName = 'old.docx';
     ctx.state.originalBytes.left = new ArrayBuffer(4);
@@ -133,6 +151,7 @@ describe('save actions', () => {
 
   it('toggleAutosave flips a side and cancels its pending autosave', async () => {
     const bytes = new ArrayBuffer(8);
+    ctx.state.recordId = 'rec-1';
     ctx.state.leftEditor = mockEditor(bytes);
     ctx.state.leftName = 'old.docx';
     ctx.state.originalBytes.left = new ArrayBuffer(4);
@@ -155,6 +174,7 @@ describe('save actions', () => {
 
   it('autosave switches are independent per side', async () => {
     const bytes = new ArrayBuffer(8);
+    ctx.state.recordId = 'rec-1';
     ctx.state.leftEditor = mockEditor(bytes);
     ctx.state.leftName = 'old.docx';
     ctx.state.originalBytes.left = new ArrayBuffer(4);

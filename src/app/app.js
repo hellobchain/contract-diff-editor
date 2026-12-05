@@ -238,14 +238,9 @@ export function mountApp(root, options = {}) {
       }
     }
 
-    const { createDocApi } = await import('./docApi');
-    const docApi = createDocApi();
-    const restoreFromStore = async (side) => {
-      const doc = await docApi.load(side);
-      if (!doc) return;
-      await restoreSide(side, doc);
-    };
-    await Promise.all([restoreFromStore('left'), restoreFromStore('right')]);
+    // No record: this is a backend-less embed (mountApp({ }) without recordId). Nothing is
+    // restored from a shared store, and edits are not persisted anywhere — the session is a
+    // pure in-memory comparison, isolated from every other session.
     ctx.state.dirty.left = false;
     ctx.state.dirty.right = false;
     actions.recompute();

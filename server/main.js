@@ -2,7 +2,6 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { ConvertError, convertDocToDocx } from './convert.js';
 import { parseRules, runDiffJob } from './diff.js';
-import { DocStore } from './docs.js';
 import { MultipartError, parseMultipart } from './multipart.js';
 import { RecordStore } from './records.js';
 import { serveStatic } from './static.js';
@@ -26,7 +25,6 @@ class HttpError extends Error {
 }
 
 const store = new TaskStore(TASKS_DIR);
-const docs = new DocStore(DOCS_DIR);
 const records = new RecordStore(DOCS_DIR);
 const queue = new TaskQueue(store, (taskId, request, documents) =>
   runDiffJob({
@@ -128,58 +126,6 @@ async function createTask(req, res) {
 
 function isDocSide(value) {
   return value === 'left' || value === 'right';
-}
-
-async function handleDocs(
-  req,
-  res,
-  segments,
-) {
-  const [side] = segments;
-  if (!isDocSide(side)) throw new HttpError(404, '未知接口');
-
-  if (req.method === 'GET') {
-    const doc = await docs.load(side);
-    if (!doc) throw new HttpError(404, '该侧文档不存在');
-    res.writeHead(200, {
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'Content-Length': doc.bytes.byteLength,
-      'X-Doc-Name': encodeURIComponent(doc.name),
-      'Cache-Control': 'no-store',
-    });
-    res.end(doc.bytes);
-    return;
-  }
-
-  if (req.method === 'DELETE') {
-    await docs.clear(side);
-    res.writeHead(204).end();
-    return;
-  }
-
-  if (req.method !== 'POST') throw new HttpError(405, '仅支持 GET / POST / DELETE');
-
-  const contentType = req.headers['content-type'] ?? '';
-  if (!/multipart\/form-data/i.test(contentType)) {
-    throw new HttpError(415, '仅支持 multipart/form-data');
-  }
-  const body = await readBody(req, MAX_UPLOAD_BYTES);
-  let parts;
-  try {
-    parts = parseMultipart(body, contentType);
-  } catch (error) {
-    if (error instanceof MultipartError) throw new HttpError(400, error.message);
-    throw error;
-  }
-  const file = parts.find((part) => part.name === 'file');
-  if (!file?.fileName) throw new HttpError(400, '缺少 file 文件');
-  assertDocx(file.data, 'file');
-  const nameField = parts.find((part) => part.name === 'name');
-  const originalField = parts.find((part) => part.name === 'original');
-  const name = nameField ? nameField.data.toString('utf8') : file.fileName;
-  const originalBytes = originalField && originalField.data.length > 0 ? originalField.data : file.data;
-  await docs.save(side, { name, bytes: file.data, originalBytes });
-  sendJson(res, 200, { side, name });
 }
 
 async function handleConvert(req, res) {
@@ -346,10 +292,6 @@ async function handleApi(
   segments,
 ) {
   const [resource, taskId, action] = segments;
-  if (resource === 'sides') {
-    await handleDocs(req, res, segments.slice(1));
-    return;
-  }
   if (resource === 'convert-docx') {
     await handleConvert(req, res);
     return;
@@ -437,7 +379,6 @@ const server = createServer((req, res) => {
 });
 
 await store.init();
-await docs.init();
 await records.init();
 const recovered = await store.recoverInterrupted();
 
