@@ -13,7 +13,7 @@ echo [1/2] Installing dependencies: npm ci
 call npm ci --no-audit --no-fund
 if errorlevel 1 exit /b 1
 
-echo [2/2] Type-checking and building
+echo [2/2] Building
 call npm run build
 if errorlevel 1 exit /b 1
 

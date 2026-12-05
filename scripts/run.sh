@@ -24,9 +24,9 @@ fi
 
 if [ "$MODE" = "serve" ]; then
   [ -d dist ] || { echo "[ERROR] dist/ not found. Run scripts/build.sh first."; exit 1; }
-  # The API runs the TypeScript sources directly, which needs Node's type stripping.
-  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 18) ? 0 : 1)' \
-    || { echo "[ERROR] serve needs Node.js 22.18+ (current: $(node -v))."; exit 1; }
+  # The API runs plain-JS ESM sources, which needs Node 18+.
+  node -e 'const [major] = process.versions.node.split(".").map(Number); process.exit(major >= 18 ? 0 : 1)' \
+    || { echo "[ERROR] serve needs Node.js 18+ (current: $(node -v))."; exit 1; }
   export APP_HOST="$HOST"
   export APP_PORT="${APP_PORT:-8080}"
   echo "Static + API server: http://${HOST}:${APP_PORT}"

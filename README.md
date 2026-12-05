@@ -27,13 +27,12 @@
 
 ## 技术栈
 
-- 原生 TypeScript（无前端框架）+ Vite
+- 原生 JavaScript（ESM，无前端框架）+ Vite
 - [`@docx-editor.dev/core`](https://www.docx-editor.dev/) v2：DOCX 解析、渲染、编辑、保存（直接调用 `createDocxEditor` / `attach`，不再使用官方 Vue 适配器）
-- 类型检查使用 `tsc --noEmit`
 - 自研 diff 引擎（`src/diff/`）：条款切分、节/段配对、词级 diff、忽略规则、接受/拒绝编排、字符级相似度
-- 格式读取（`src/docx/format.ts`）：通过 `@docx-editor.dev/core/store` 的
+- 格式读取（`src/docx/format.js`）：通过 `@docx-editor.dev/core/store` 的
   `openHeadlessDocument` 解析 OOXML，按 `blockId` 结构路径读取段落与 run 直接格式
-- 服务端（`server/`）：Node 原生 `http` 单进程托管 `dist/` 与比对接口，直接运行 TypeScript 源码
+- 服务端（`server/`）：Node 原生 `http` 单进程托管 `dist/` 与比对接口，直接运行 JavaScript 源码
 - Vitest 单元测试 + 基于 Playwright（`playwright-core`）的浏览器 E2E + 接口 E2E
 
 > 说明：项目最初规划接入 `prosemirror-multi-editor-diff`，实测无法直接挂载到 docx-editor v2 的文档模型上，因此改为适配 docx-editor 原生 API，把 diff 与语义层全部自研。
@@ -42,9 +41,8 @@
 
 | 工具 | 版本要求 | 说明 |
 | --- | --- | --- |
-| Node.js | 20.19+（推荐 22 LTS） | Vite 8 的运行基线；构建脚本与 Dockerfile 均按 Node 22 构建；**比对接口需 22.18+**（直接运行 TypeScript 源码） |
+| Node.js | 20.19+（推荐 22 LTS） | Vite 8 的运行基线；构建脚本与 Dockerfile 均按 Node 22 构建；服务端直接运行 JavaScript 源码 |
 | npm | 10+（随 Node 20/22 自带） | 构建脚本使用 `npm ci` 严格按 lockfile 安装 |
-| TypeScript | ~5.9.3（已固定） | `tsc --noEmit` 负责类型检查 |
 | @docx-editor.dev/core | 2.42.x | 直接使用 core 实例 API（`createDocxEditor` / `attach` / `destroy`） |
 | Vite | 8.4.x | 构建配置依赖其 Rolldown `codeSplitting` 分组 |
 | Chrome / Chromium | 近两年稳定版 | 仅 E2E 需要，可通过 `CHROME_PATH` 指定 |
@@ -67,10 +65,9 @@ npm run dev
 | 命令 | 说明 |
 | --- | --- |
 | `npm run dev` | 启动开发服务器 |
-| `npm run build` | 类型检查 + 生产构建 + 首屏体积预算检查 |
+| `npm run build` | 生产构建 + 首屏体积预算检查 |
 | `npm run preview` | 用 Vite 预览 `dist/` |
 | `npm run server` / `npm run start` | 单进程托管 `dist/` 静态产物 + 比对接口（默认 `0.0.0.0:8080`） |
-| `npm run typecheck` | 仅 TypeScript 类型检查 |
 | `npm run check:bundle` | 检查 `dist/` 首屏静态闭包预算（入口 + `modulepreload` 合计 ≤ 160 KiB / gzip ≤ 64 KiB，且 `docx-editor` 必须保持动态加载） |
 | `npm test` | Vitest 单元测试 |
 | `npm run e2e` | 浏览器 E2E（自动复用或启动 dev server） |
@@ -163,7 +160,7 @@ npm run build          # 产出 dist/
 npm run server         # 默认 http://0.0.0.0:8080
 ```
 
-环境变量：`APP_HOST`（默认 `0.0.0.0`）、`APP_PORT`（默认 `8080`）、`TASKS_DIR`（默认 `./tasks`）、`DOCS_DIR`（默认 `./docs`）、`DIST_DIR`（默认 `./dist`）、`MAX_UPLOAD_BYTES`（默认 67108864）。要求 Node ≥ 22.18（服务端直接运行 TypeScript 源码，无需构建）。
+环境变量：`APP_HOST`（默认 `0.0.0.0`）、`APP_PORT`（默认 `8080`）、`TASKS_DIR`（默认 `./tasks`）、`DOCS_DIR`（默认 `./docs`）、`DIST_DIR`（默认 `./dist`）、`MAX_UPLOAD_BYTES`（默认 67108864）。要求 Node ≥ 18（服务端直接运行 JavaScript 源码，无需构建）。
 
 ### 端点
 
@@ -260,54 +257,56 @@ curl -X DELETE http://127.0.0.1:8080/api/tasks/<taskId> # 删除任务
 
 ```
 src/
-  main.ts              # 入口：引入样式并挂载应用外壳
-  index.ts             # 公共入口：导出 mountApp 与类型（无副作用、不引入样式）
+  main.js              # 入口：引入样式并挂载应用外壳
+  index.js             # 公共入口：导出 mountApp（无副作用、不引入样式）
   styles.css           # 应用样式，全部选择器作用域在 .app 下
   page.css             # 独立页面脚手架（html/body/#root），宿主可替换
-  i18n.ts              # 中英词典、插值与语言持久化；createI18n() 工厂 + 默认实例
-  i18nMessage.ts       # 状态消息描述符（切换语言时按新语言重渲染）
+  i18n.js              # 中英词典、插值与语言持久化；createI18n() 工厂 + 默认实例
+  i18nMessage.js       # 状态消息描述符（切换语言时按新语言重渲染）
   app/
-    app.ts             # mountApp(root, options?)：装配各工厂、订阅状态、暴露调试钩子、返回 destroy()
-    context.ts         # AppContext：state/runtime/i18n/hooks/subscribe/notify 注入
-    shell.ts           # 顶栏/工具栏/详情栏/状态栏 DOM 与 render()
-    pane.ts            # 单侧窗格 DOM 与编辑器生命周期（动态 import 编辑器）
-    editor.ts          # createDocxEditor 封装：attach、就绪判定、销毁、语言切换
-    actions.ts         # 打开/导出/比对/导航/接受/保留/点击联动/修订模式与接受拒绝
-    state.ts           # createStore()：可变状态 + runtime 簿记 + subscribe/notify
-    derive.ts          # 纯派生：当前差异、标签、滚动锚点
-    cards.ts           # 差异卡片：定位、分段、渲染
-    sync.ts            # 滚动同步绑定与卡片跟随
-    dom.ts             # 最小 DOM 工具（h / setText / setClass / replaceChildren）
-    hooks.ts           # createHooks()：模块间回调，避免循环依赖
+    app.js             # mountApp(root, options?)：装配各工厂、订阅状态、暴露调试钩子、返回 destroy()
+    context.js         # AppContext：state/runtime/i18n/hooks/subscribe/notify 注入
+    shell.js           # 顶栏/工具栏/详情栏/状态栏 DOM 与 render()
+    pane.js            # 单侧窗格 DOM 与编辑器生命周期（动态 import 编辑器）
+    editor.js          # createDocxEditor 封装：attach、就绪判定、销毁、语言切换
+    actions.js         # 打开/导出/比对/导航/接受/保留/点击联动/修订模式与接受拒绝
+    state.js           # createStore()：可变状态 + runtime 簿记 + subscribe/notify
+    derive.js          # 纯派生：当前差异、标签、滚动锚点
+    cards.js           # 差异卡片：定位、分段、渲染
+    sync.js            # 滚动同步绑定与卡片跟随
+    dom.js             # 最小 DOM 工具（h / setText / setClass / appendChild）
+    hooks.js           # createHooks()：模块间回调，避免循环依赖
+    events.js          # 嵌入 API 事件总线（on/off/emit）
+    diffState.js       # 嵌入 API：diff 结果转普通对象（Map → 对象）
+    recordApi.js       # 比对记录（上传/列表/加载/删除）客户端
+    docApi.js          # 文档持久化存储客户端
   diff/
-    clause.ts          # 条款标题识别与分节
-    pairing.ts         # 节/段落对齐（含表格结构相似度）
-    wordDiff.ts        # 行内 diff、忽略规则、敏感字段
-    engine.ts          # computeDiff：分组、统计、移动段落抵消
-    accept.ts          # 接受右侧：文本替换与结构编辑
-    highlight.ts       # 编辑器高亮集合
-    locate.ts          # blockId → 差异序号（点击定位）
-    segments.ts        # 卡片文本分段：改动片段与敏感字段标记
-    similarity.ts      # 字符级相似度（computeSimilarity / formatSimilarity）
-    normalize.ts / sensitive.ts / types.ts
+    clause.js          # 条款标题识别与分节
+    pairing.js         # 节/段落对齐（含表格结构相似度）
+    wordDiff.js        # 行内 diff、忽略规则、敏感字段
+    engine.js          # computeDiff：分组、统计、移动段落抵消
+    accept.js          # 接受右侧：文本替换与结构编辑
+    highlight.js       # 编辑器高亮集合
+    locate.js          # blockId → 差异序号（点击定位）
+    segments.js        # 卡片文本分段：改动片段与敏感字段标记
+    similarity.js      # 字符级相似度（computeSimilarity / formatSimilarity）
+    normalize.js / sensitive.js
   docx/
-    paraIds.ts         # blockId → paraId，用于定位与结构编辑
-    body.ts            # 正文 blockId 判定（轻量，供首屏引用）
-    formatCompare.ts   # 格式签名与差异描述（纯逻辑，不含 OOXML 依赖）
-    format.ts          # 通过 openHeadlessDocument 读取段落格式
-    paragraphs.ts      # 无编辑器读取正文/页眉/页脚段落（最终稿口径），供服务端比对
-    review.ts          # 修订/批注统计、接受/拒绝修订、修订枚举、导出时清理修订（按需加载）
-    automation.ts      # 结构编辑自动化（按需加载）
+    paraIds.js         # blockId → paraId，用于定位与结构编辑
+    body.js            # 正文 blockId 判定（轻量，供首屏引用）
+    formatCompare.js   # 格式签名与差异描述（纯逻辑，不含 OOXML 依赖）
+    format.js          # 通过 openHeadlessDocument 读取段落格式
+    paragraphs.js      # 无编辑器读取正文/页眉/页脚段落（最终稿口径），供服务端比对
+    review.js          # 修订/批注统计、接受/拒绝修订、修订枚举、导出时清理修订（按需加载）
+    automation.js      # 结构编辑自动化（按需加载）
 server/
-  main.ts              # 单进程 http 服务：/api 路由 + dist/ 静态托管
-  diff.ts              # 无头比对作业与结果结构
-  tasks.ts             # 任务目录读写与串行队列
-  docs.ts              # 文档持久化存储（刷新后保留各侧文档）
-  convert.ts           # .doc → .docx 转换（LibreOffice headless）
-  multipart.ts         # multipart/form-data 解析
-  static.ts            # 静态资源与 SPA 回退
-  ts-resolve.mjs       # 注册解析钩子，让 Node 直接运行无扩展名导入的 TS 源码
-  ts-hooks.mjs         # 解析钩子：为相对导入补 .ts
+  main.js              # 单进程 http 服务：/api 路由 + dist/ 静态托管
+  diff.js              # 无头比对作业与结果结构
+  tasks.js             # 任务目录读写与串行队列
+  docs.js              # 文档持久化存储（刷新后保留各侧文档）
+  convert.js           # .doc → .docx 转换（LibreOffice headless）
+  multipart.js         # multipart/form-data 解析
+  static.js            # 静态资源与 SPA 回退
 e2e/run-e2e.mjs        # Playwright E2E（复杂样例 + 修订场景）
 e2e/run-large-e2e.mjs  # 大文档压测 E2E
 e2e/run-api-e2e.mjs    # 比对接口端到端
@@ -321,11 +320,11 @@ docker-compose.yml     # 单服务 Compose 部署（任务与文档目录绑定�
 
 应用不依赖任何前端框架，样式全部作用域在 `.app` 下，状态与 i18n 都是工厂函数，因此同一页面可以挂载多个实例。
 
-```ts
+```js
 import './styles.css';
-import { mountApp } from './app/app';
+import { mountApp } from './app/app.js';
 
-const app = mountApp(document.getElementById('contract-diff')!, {
+const app = mountApp(document.getElementById('contract-diff'), {
   lang: 'zh', // 可选：指定初始语言，缺省读取已持久化的语言
   persistLang: false, // 可选：宿主自行管理语言时不写 localStorage
 });
@@ -340,15 +339,15 @@ app.destroy();
 
 ## 在其他项目中引用本项目源码
 
-本项目未发布到 npm，其他项目以源码方式引用。公共入口是 `src/index.ts`：只导出 `mountApp` 与类型（`AppOptions` / `AppInstance` / `Lang`），无副作用、不引入样式，依赖图里也不含 `*.test.ts`。
+本项目未发布到 npm，其他项目以源码方式引用。公共入口是 `src/index.js`：只导出 `mountApp`，无副作用、不引入样式，依赖图里也不含 `*.test.js`。
 
 ### 三种引用方式
 
 | 方式 | 做法 | 适用 |
 | --- | --- | --- |
 | git submodule（推荐） | `git submodule add <repo-url> vendor/contract-diff` | 需要跟随上游修复 |
-| 拷贝 `src/` | 拷到宿主 `src/vendor/contract-diff/`，可删掉 `*.test.ts` | 一次性集成、还要改代码 |
-| tsconfig paths | 仓库并列放置，宿主 `tsconfig.json` 加 `"paths": { "@contract-diff/*": ["../contract-diff-editor/src/*"] }` | 两个仓库同机开发 |
+| 拷贝 `src/` | 拷到宿主 `src/vendor/contract-diff/`，可删掉 `*.test.js` | 一次性集成、还要改代码 |
+| 源码路径引用 | 仓库并列放置，宿主直接 `import { mountApp } from '../contract-diff-editor/src/index.js'` | 两个仓库同机开发 |
 
 宿主自行安装运行时依赖（版本与本项目对齐）：
 
@@ -358,11 +357,11 @@ npm i @docx-editor.dev/core@^2.42.1 diff@^9.0.0 string-similarity-js@^2.1.4
 
 宿主用法（路径按实际引用方式替换）：
 
-```ts
+```js
 import '@contract-diff/styles.css';
-import { mountApp } from '@contract-diff/index';
+import { mountApp } from '@contract-diff/index.js';
 
-const app = mountApp(document.getElementById('contract-diff')!, { persistLang: false });
+const app = mountApp(document.getElementById('contract-diff'), { persistLang: false });
 // 卸载：app.destroy();
 ```
 
@@ -370,12 +369,11 @@ const app = mountApp(document.getElementById('contract-diff')!, { persistLang: f
 
 | 项 | 要求 |
 | --- | --- |
-| 打包器 | 需编译 TS 源码，支持 `.css` 导入、动态 `import()` 与 package `exports` 子路径（core 用到 `/store`、`/editor`、`/automation`、`/styles/editor.css`）；Vite 开箱可用 |
-| `import.meta.env` | `src/app/app.ts` 读取 `import.meta.env.DEV` 与 `VITE_E2E`；非 Vite 宿主需用 DefinePlugin 之类注入 `import.meta.env`，否则该行运行时报错 |
-| 类型 | 源码按 `strict` 编写；`src/vite-env.d.ts` 引用 `vite/client`，随源码一起引用即可 |
+| 打包器 | 需编译 JS 源码，支持 `.css` 导入、动态 `import()` 与 package `exports` 子路径（core 用到 `/store`、`/editor`、`/automation`、`/styles/editor.css`）；Vite 开箱可用 |
+| `import.meta.env` | `src/app/app.js` 读取 `import.meta.env.DEV` 与 `VITE_E2E`；非 Vite 宿主需用 DefinePlugin 之类注入 `import.meta.env`，否则该行运行时报错 |
 | 容器 | 挂载容器要有确定高度 |
 | 样式 | 宿主显式引入 `src/styles.css`（全部作用域在 `.app` 下），`src/page.css` 可选 |
-| 测试文件 | `*.test.ts` 依赖 vitest 与 `samples/`，宿主不要编译它们（入口依赖图不含测试） |
+| 测试文件 | `*.test.js` 依赖 vitest 与 `samples/`，宿主不要编译它们（入口依赖图不含测试） |
 | 体积 | 编辑器核心约 5.9 MB 仍在首次载入文档时动态加载，宿主需保留代码分割 |
 
 ## 实现边界与已知限制

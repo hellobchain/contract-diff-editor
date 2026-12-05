@@ -41,11 +41,11 @@ if not exist dist (
   echo [ERROR] dist\ not found. Run scripts\build.bat first.
   exit /b 1
 )
-rem The API runs the TypeScript sources directly, which needs Node's type stripping.
+rem The API runs plain-JS ESM sources, which needs Node 18+.
 for /f "delims=" %%v in ('node -v') do set NODE_VERSION=%%v
-node -e "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major > 22 || (major === 22 && minor >= 18) ? 0 : 1)"
+node -e "const [major] = process.versions.node.split('.').map(Number); process.exit(major >= 18 ? 0 : 1)"
 if errorlevel 1 (
-  echo [ERROR] serve needs Node.js 22.18+ ^(current: %NODE_VERSION%^).
+  echo [ERROR] serve needs Node.js 18+ ^(current: %NODE_VERSION%^).
   exit /b 1
 )
 if "%APP_PORT%"=="" set APP_PORT=8080

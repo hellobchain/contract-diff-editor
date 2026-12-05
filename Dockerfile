@@ -32,7 +32,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && soffice --version >/dev/null 2>&1
 
-# The API runs the TypeScript sources directly, so both trees ship next to dist/.
+# The API runs the plain-JS sources directly, so both trees ship next to dist/.
 COPY src ./src
 COPY server ./server
 COPY --from=build /app/dist ./dist
@@ -43,4 +43,4 @@ EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.APP_PORT||80)+'/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "--import", "./server/ts-resolve.mjs", "server/main.ts"]
+CMD ["node", "server/main.js"]

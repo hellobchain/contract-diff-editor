@@ -11,7 +11,7 @@ echo "Node: $(node -v)  npm: $(npm -v)"
 echo "[1/2] Installing dependencies: npm ci"
 npm ci --no-audit --no-fund
 
-echo "[2/2] Type-checking and building"
+echo "[2/2] Building"
 npm run build
 
 echo "Build complete: dist/"

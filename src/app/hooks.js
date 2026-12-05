@@ -1,5 +1,5 @@
 /**
- * Cross-module callbacks. `app.ts` installs the implementations once the shell and panes
+ * Cross-module callbacks. `app.js` installs the implementations once the shell and panes
  * exist; the other modules only call them, which keeps the import graph acyclic.
  */
 

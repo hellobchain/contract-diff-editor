@@ -9,7 +9,7 @@ npm run build          # 产出 dist/
 npm run server         # 默认 http://0.0.0.0:8080
 ```
 
-要求 Node ≥ 22.18（服务端直接运行 TypeScript 源码，无需构建）。
+要求 Node ≥ 18（服务端直接运行 JavaScript 源码，无需构建）。
 
 ### 环境变量
 
