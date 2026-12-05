@@ -25,7 +25,9 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 # Chinese text from turning into tofu during conversion. soffice's first-run profile
 # is redirected to a writable temp dir via --env:UserInstallation (set in convert.ts),
 # so it never touches a read-only filesystem.
-RUN apt-get update \
+RUN sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || \
+    sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list && \
+    apt-get update \
     && apt-get install -y --no-install-recommends \
         libreoffice-writer \
         fonts-noto-cjk \
