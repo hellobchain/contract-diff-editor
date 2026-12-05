@@ -1,6 +1,6 @@
 # 服务端 HTTP API
 
-`server/` 是一个 Node 原生 `http` 单进程服务，托管 `dist/` 静态产物并暴露比对与文档持久化接口。所有接口均无鉴权，仅面向内网调用方。
+`server/` 是一个 Node 原生 `http` 单进程服务，托管 `dist/` 静态产物并暴露比对、比对记录与文档转换接口。所有接口均无鉴权，仅面向内网调用方。
 
 ## 启动
 
@@ -18,7 +18,7 @@ npm run server         # 默认 http://0.0.0.0:8080
 | `APP_HOST` | `0.0.0.0` | 监听地址 |
 | `APP_PORT` | `8080` | 监听端口 |
 | `TASKS_DIR` | `./tasks` | 比对任务目录 |
-| `DOCS_DIR` | `./docs` | 文档持久化目录 |
+| `DOCS_DIR` | `./docs` | 比对记录存储目录 |
 | `DIST_DIR` | `./dist` | 静态产物目录 |
 | `MAX_UPLOAD_BYTES` | `67108864`（64 MiB） | 单次上传内容上限 |
 
@@ -31,12 +31,14 @@ npm run server         # 默认 http://0.0.0.0:8080
 | `GET /api/tasks/:id` | 查询任务状态 |
 | `GET /api/tasks/:id/result` | 获取差异结果 |
 | `DELETE /api/tasks/:id` | 删除任务 |
-| `GET /api/docs/:side` | 获取某侧已保存文档 |
-| `POST /api/docs/:side` | 保存某侧文档 |
-| `DELETE /api/docs/:side` | 清除某侧文档 |
-| `POST /api/convert` | 把 `.doc` 转成 `.docx`（需服务端 LibreOffice） |
+| `POST /api/records` | 创建比对记录（multipart `left`/`right`） |
+| `GET /api/records` | 比对记录列表（RecordMeta[]，不含字节） |
+| `GET /api/records/:id` | 读取比对记录（含 base64 字节） |
+| `DELETE /api/records/:id` | 删除比对记录 |
+| `POST /api/records/:id/sides/:side` | 比对页编辑保存时把某侧写回记录自身 |
+| `POST /api/convert-docx` | 把 `.doc` 转成 `.docx`（需服务端 LibreOffice） |
 
-错误响应统一为 `{ "error": "说明" }`。常见状态码：`400`（缺文件、非 DOCX、`rules` 非 JSON）、`404`（未知任务/接口/文档）、`405`（方法不符）、`409`（结果未就绪 / 删除进行中的任务）、`413`（超过上传上限）、`415`（非 multipart）、`422`（文档转换失败）、`503`（服务端未安装 LibreOffice）。
+错误响应统一为 `{ "error": "说明" }`。常见状态码：`400`（缺文件、非 DOCX、`rules` 非 JSON）、`404`（未知任务/接口/记录）、`405`（方法不符）、`409`（结果未就绪 / 删除进行中的任务）、`413`（超过上传上限）、`415`（非 multipart）、`422`（文档转换失败）、`503`（服务端未安装 LibreOffice）。
 
 ---
 
@@ -186,51 +188,84 @@ curl -X DELETE http://127.0.0.1:8080/api/tasks/<taskId> # 删除任务
 
 ---
 
-## 文档持久化
+## 比对记录
 
-用于「刷新后保留各侧文档」：前端上传文档时保存到服务器磁盘，刷新时从服务器拉取恢复。`side` 只能是 `left` 或 `right`。
+比对记录是**唯一持久化源**：每条记录各自独立，左右文档只保存在记录里。创建走 `POST /api/records`，比对页编辑保存时把某侧写回记录自身（`POST /api/records/:id/sides/:side`），读取走 `GET /api/records/:id`。无 `recordId` 的宿主嵌（`mountApp({})`）是纯内存态，不持久化、不与其他会话共享。
 
-磁盘布局（`DOCS_DIR` 下）：
+磁盘布局（`DOCS_DIR` 记录存储目录，默认 `./docs`）：
 
 ```
-left.docx / right.docx                当前字节
-left.original.docx / right.original.docx   原始字节（导出修订的基线）
-meta.json                              文件名
+DOCS_DIR/<记录id>/
+  left.docx / right.docx              当前字节
+  left.original.docx / right.original.docx   原始字节（导出修订的基线）
+  meta.json                            记录元数据
 ```
 
-### `GET /api/docs/:side`
+### `POST /api/records`
 
-获取某侧已保存文档。
-
-**响应 `200`**：body 为 `.docx` 字节流，`Content-Type` 为 `application/vnd.openxmlformats-officedocument.wordprocessingml.document`，文件名在 `X-Doc-Name` 头（URL 编码）。
-
-**错误**：`404`（该侧文档不存在）。
-
-### `POST /api/docs/:side`
-
-保存某侧文档。
+创建比对记录。
 
 **请求**：`multipart/form-data`
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `file` | 是 | `.docx` 文件（当前字节） |
-| `name` | 否 | 文件名，缺省取 `file` 的文件名 |
-| `original` | 否 | `.docx` 文件（原始字节，导出修订基线），缺省取 `file` |
+| `left` | 是 | 左侧 `.docx` 文件 |
+| `right` | 是 | 右侧 `.docx` 文件 |
+
+**响应 `201`**：返回新记录的元数据（含 `id`），并落盘左右字节。
+
+**错误**：`400`（缺 `left`/`right`、非 DOCX）、`413`（超上限）、`415`（非 multipart）。
+
+### `GET /api/records`
+
+比对记录列表。
+
+**响应 `200`**：`RecordMeta[]`（含 `similarity`/`stats` 等元数据，不含字节）。
+
+### `GET /api/records/:id`
+
+读取比对记录，向左返回两侧字节。
 
 **响应 `200`**
 
 ```json
-{ "side": "left", "name": "old.docx" }
+{
+  "left": { "name": "old.docx", "bytes": "<base64>" },
+  "right": { "name": "new.docx", "bytes": "<base64>" }
+}
 ```
 
-**错误**：`400`（缺 `file`、非 DOCX）、`413`（超上限）、`415`（非 multipart）。
+**错误**：`404`（记录不存在）。
 
-### `DELETE /api/docs/:side`
+### `DELETE /api/records/:id`
 
-清除某侧文档。
+删除比对记录及其目录。
 
 **响应 `204`**（无 body）。
+
+**错误**：`404`（记录不存在）。
+
+### `POST /api/records/:id/sides/:side`
+
+比对页编辑保存时把该记录某侧写回记录自身；`side` 只能是 `left` 或 `right`。
+
+**请求**：`multipart/form-data`
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `file` | 是 | `.docx` 文件（该侧当前字节） |
+| `name` | 否 | 文件名，缺省取 `file` 的文件名 |
+| `original` | 否 | `.docx` 文件（原始字节，导出修订基线），缺省取 `file` |
+| `similarity` | 否 | 相似度值（写入记录元数据） |
+| `stats` | 否 | JSON 字符串，更新记录元数据 |
+
+**响应 `200`**
+
+```json
+{ "id": "…", "side": "left", "name": "old.docx" }
+```
+
+**错误**：`400`（缺 `file`、非 DOCX）、`404`（记录不存在 / `side` 非法）、`413`（超上限）、`415`（非 multipart）。
 
 ---
 
@@ -238,7 +273,7 @@ meta.json                              文件名
 
 把旧版 `.doc`（OLE2）转成 `.docx`，供前端上传 `.doc` 时使用。转换依赖服务端安装的 LibreOffice headless。
 
-### `POST /api/convert`
+### `POST /api/convert-docx`
 
 **请求**：`multipart/form-data`
 

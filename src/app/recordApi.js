@@ -67,7 +67,7 @@ export function createRecordApi(options = {}) {
 
   /**
    * Writes one side's current bytes back into a record's own directory, so edits made in the
-   * compare view persist to this record alone (isolated from other records / shared /sides).
+   * compare view persist to this record's own directory (there is no shared side store).
    * Optional `meta` carries the freshly recomputed `similarity`/`stats` so the list page stays
    * in sync with the record's edited content.
    */

@@ -22,7 +22,7 @@
 - **接受/拒绝修订**：每个窗格提供修订导航（上一处/下一处、当前计数）与“接受当前修订 / 拒绝当前修订 / 接受全部修订 / 拒绝全部修订”。接受保留插入、丢弃删除；拒绝丢弃插入、保留删除。在 OOXML 层自研实现，不依赖商业 Pro 包。
 - **干净导出**：导出前在 OOXML 层接受文本与格式修订（保留插入、丢弃删除、移除格式变更记录），批注原样保留；未触碰的部件保持原样（页眉、页脚、图片等）。
 - **含修订导出**：除干净导出外，另提供“导出左文档(含修订)/导出右文档(含修订)”按钮，导出时保留全部修订标记与批注，供在 Word 中继续审阅。
-- **刷新保留文档**：上传的左右文档保存到服务端磁盘（`DOCS_DIR`），刷新页面后自动恢复，无需重新上传；开发时由 Vite 把 `/api` 代理到后端，容器部署时挂载 `./docs` 卷持久化。
+- **刷新保留文档**：左右文档保存在比对记录里，存储于服务端记录目录（`DOCS_DIR`，默认 `./docs`）；创建记录 / 编辑写回后，刷新页面即从该记录自动恢复；开发时由 Vite 把 `/api` 代理到后端，容器部署时挂载 `./docs` 卷持久化。
 - **支持 .doc**：除 `.docx` 外，也接受旧版 `.doc` 文件——上传时由服务端 LibreOffice 转成 `.docx` 再比对（需服务端安装 LibreOffice；未安装时提示手动另存为 `.docx`）。
 
 ## 技术栈
@@ -137,7 +137,7 @@ scripts\docker-run.bat       # 或 ./scripts/docker-run.sh
 
 - 环境变量：`IMAGE`（镜像名）、`APP_PORT`（宿主端口，默认 8080）、`CONTAINER_NAME`（容器名，默认 `contract-diff-editor`）。
 - `docker-run` 会先检查镜像是否存在；同名容器已存在时会提示先 `docker rm -f <CONTAINER_NAME>`，不会覆盖运行中的容器。
-- 任务目录挂载到宿主机 `./tasks`（容器内 `/app/tasks`），文档目录挂载到宿主机 `./docs`（容器内 `/app/docs`），删除容器不会丢任务与已上传文档。
+- 任务目录挂载到宿主机 `./tasks`（容器内 `/app/tasks`），比对记录存储目录挂载到宿主机 `./docs`（容器内 `/app/docs`），删除容器不会丢任务与比对记录。
 - 健康检查：`curl http://localhost:8080/healthz` 返回 `{"status":"ok"}`。
 
 #### Docker Compose
@@ -149,7 +149,7 @@ scripts\compose-down.bat     # 或 ./scripts/compose-down.sh
 
 - 需要 Docker Compose v2（`docker compose` 子命令）。
 - 端口通过 `APP_PORT` 配置（默认 8080）：`APP_PORT=9090 ./scripts/compose-up.sh`；Windows 用 `set APP_PORT=9090 && scripts\compose-up.bat`。
-- `compose-up` 会先重建镜像并以 `-d` 后台启动，`compose-down` 停止并移除容器与网络；任务目录以 `./tasks:/app/tasks`、文档目录以 `./docs:/app/docs` 绑定挂载。
+- `compose-up` 会先重建镜像并以 `-d` 后台启动，`compose-down` 停止并移除容器与网络；任务目录以 `./tasks:/app/tasks`、比对记录存储目录以 `./docs:/app/docs` 绑定挂载。
 
 ## 比对接口（HTTP API）
 
@@ -170,10 +170,12 @@ npm run server         # 默认 http://0.0.0.0:8080
 | `GET /api/tasks/:id` | 任务状态：`{ taskId, status, createdAt, startedAt?, finishedAt?, error? }`，`status` 为 `queued` / `running` / `succeeded` / `failed` |
 | `GET /api/tasks/:id/result` | 差异结果（JSON）；任务未成功时返回 `409` |
 | `DELETE /api/tasks/:id` | 删除任务目录；排队或执行中返回 `409`，成功返回 `204` |
-| `GET /api/docs/:side` | 获取某侧已保存文档（`.docx` 字节流，文件名在 `X-Doc-Name` 头）；不存在返回 `404` |
-| `POST /api/docs/:side` | 保存某侧文档，`multipart/form-data`：`file`（必填，`.docx`）、`name`（可选）、`original`（可选，导出修订基线）。返回 `200`：`{ side, name }` |
-| `DELETE /api/docs/:side` | 清除某侧文档，成功返回 `204` |
-| `POST /api/convert` | 把 `.doc` 转成 `.docx`，`multipart/form-data`：`file`（必填，`.doc`）。返回 `200` 字节流；需服务端 LibreOffice，未安装返回 `503` |
+| `POST /api/records` | 创建比对记录，`multipart/form-data`：`left`、`right`（必填，`.docx`）。返回 `201`：`{ id, … }`，落盘左右字节 |
+| `GET /api/records` | 比对记录列表（`RecordMeta[]`，含 `similarity`/`stats`，不含字节） |
+| `GET /api/records/:id` | 读取比对记录：`{ left: { name, bytes(base64) }, right: { name, bytes(base64) } }` |
+| `DELETE /api/records/:id` | 删除比对记录，成功返回 `204` |
+| `POST /api/records/:id/sides/:side` | 比对页编辑保存时把该侧（`left`/`right`）写回记录自身，`multipart/form-data`：`file`（必填，`.docx`）、`name`、`original`、`similarity`、`stats`（可选 JSON）。返回 `200`：`{ id, side, name }` |
+| `POST /api/convert-docx` | 把 `.doc` 转成 `.docx`，`multipart/form-data`：`file`（必填，`.doc`）。返回 `200` 字节流；需服务端 LibreOffice，未安装返回 `503` |
 | `GET /healthz` | 健康检查：`{ "status": "ok" }` |
 
 `rules` 字段与界面一致：`{ whitespace, fullwidth, dates, companyNames, companyKeywords[] }`，缺省取界面默认值（`whitespace`、`fullwidth` 为 `true`，其余为 `false`）。

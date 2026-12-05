@@ -215,7 +215,7 @@ async function handleRecords(
   if (!records.isRecordId(recordId)) throw new HttpError(404, '记录不存在');
 
   // Record-scoped side write-back: POST /records/{id}/sides/{side}. This is how edits made
-  // in the compare view persist to a specific record (not the shared /sides store).
+  // in the compare view persist to this record's own directory. There is no shared side store.
   if (segments[1] === 'sides') {
     if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /records/{id}/sides/{side}');
     const side = segments[2];
@@ -386,7 +386,7 @@ server.listen(PORT, HOST, () => {
   console.log(`[server] 监听 http://${HOST}:${PORT}`);
   console.log(`[server] 静态目录 ${DIST_DIR}`);
   console.log(`[server] 任务目录 ${TASKS_DIR}`);
-  console.log(`[server] 文档目录 ${DOCS_DIR}`);
+  console.log(`[server] 比对记录目录 ${DOCS_DIR}`);
   if (recovered > 0) console.log(`[server] 已将 ${recovered} 个中断任务标记为失败`);
 });
 
