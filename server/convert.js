@@ -71,14 +71,15 @@ export async function convertDocToDocx(input, fileName) {
   const outputPath = path.join(tmpDir, `${base}.docx`);
   try {
     writeFileSync(inputPath, input);
-    // --env:UserInstallation redirects soffice's first-run profile into the writable
+    // -env:UserInstallation redirects soffice's first-run profile into the writable
     // temp dir, so a read-only HOME (as in the container) never breaks the conversion.
+    // Note: single-dash `-env:` (not `--env:`) is what LibreOffice accepts.
     await execFileAsync(
       binary,
       [
         '--headless',
         '--norestore',
-        `--env:UserInstallation=file://${tmpDir.replace(/\\/g, '/')}/lo-profile`,
+        `-env:UserInstallation=file://${tmpDir.replace(/\\/g, '/')}/lo-profile`,
         '--convert-to',
         'docx',
         '--outdir',

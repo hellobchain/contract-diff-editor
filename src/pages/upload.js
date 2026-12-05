@@ -1,3 +1,4 @@
+import { createDocApi } from '../app/docApi.js';
 import { createRecordApi } from '../app/recordApi.js';
 import { navigate } from './router.js';
 
@@ -101,7 +102,14 @@ export async function mountUpload(root) {
     status.textContent = '正在上传并比对…';
     status.className = 'upload-status';
     try {
-      const record = await createRecordApi().create(left, right);
+      // Legacy .doc uploads are converted to .docx first (server-side /api/convert, or a
+      // third-party service when docBase is configured); the record store only accepts .docx.
+      const docApi = createDocApi();
+      const [leftDocx, rightDocx] = await Promise.all([
+        ensureDocx(docApi, left),
+        ensureDocx(docApi, right),
+      ]);
+      const record = await createRecordApi().create(leftDocx, rightDocx);
       navigate({ name: 'compare', id: record.id });
     } catch (error) {
       status.textContent = `上传失败：${error instanceof Error ? error.message : String(error)}`;
@@ -186,6 +194,19 @@ function featureStrip() {
     strip.append(cell);
   }
   return strip;
+}
+
+/**
+ * Returns a .docx File for upload: legacy .doc files are converted via the doc API
+ * (server-side /api/convert, or a third-party service when docBase is configured).
+ */
+async function ensureDocx(docApi, file) {
+  if (!/\.doc$/i.test(file.name)) return file;
+  const bytes = await docApi.convert(file);
+  const name = file.name.replace(/\.doc$/i, '.docx');
+  return new File([bytes], name, {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
 }
 
 function h(
