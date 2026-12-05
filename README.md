@@ -337,6 +337,11 @@ const app = mountApp(document.getElementById('contract-diff'), {
   persistLang: false, // 可选：宿主自行管理语言时不写 localStorage
 });
 
+// capabilities（可选）：锁定详情页的交互能力。每项缺省 true（全部可用）。
+// editable:false 编辑器只读；saving:false 禁保存/自动保存；
+// resolve:false 禁接受/保留/修订批改；recompute:false 禁「重新比对」。
+// const app = mountApp(root, { capabilities: { editable: false, saving: false } });
+
 // 卸载：销毁两侧编辑器、监听与定时器，并移除 DOM
 app.destroy();
 ```

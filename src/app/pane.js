@@ -8,7 +8,7 @@ const VIEWPORT_CLASS =
   'docx-editor docx-editor-one-surface docx-editor-one-surface__viewport docx-editor__scroll-container pane-viewport';
 
 export function createPaneHost(ctx) {
-  const { state, hooks } = ctx;
+  const { state, hooks, capabilities } = ctx;
   const t = ctx.i18n.t;
 
   const locale = () => (state.lang === 'zh' ? 'zh-CN' : 'en-US');
@@ -209,24 +209,27 @@ export function createPaneHost(ctx) {
     setText(pane.modeEl, t(editing ? 'pane.editOn' : 'pane.editOff'));
     pane.modeEl.setAttribute('aria-pressed', String(editing));
     pane.modeEl.title = t('pane.editTitle');
-    setDisabled(pane.modeEl, !editor || state.busy);
+    setDisabled(pane.modeEl, !capabilities.editable || !editor || state.busy);
 
     const tracking = state.trackChanges[side];
     setText(pane.trackEl, t(tracking ? 'pane.trackOn' : 'pane.trackOff'));
     pane.trackEl.setAttribute('aria-pressed', String(tracking));
     pane.trackEl.title = t('pane.trackTitle');
-    setDisabled(pane.trackEl, !editor || state.busy);
+    setDisabled(
+      pane.trackEl,
+      !capabilities.editable || !editor || state.busy,
+    );
 
     const autosave = state.autosaveEnabled[side];
     setText(pane.autosaveEl, t(autosave ? 'action.autosaveOn' : 'action.autosaveOff'));
     pane.autosaveEl.setAttribute('aria-pressed', String(autosave));
     pane.autosaveEl.title = t('action.autosaveTitle');
-    setDisabled(pane.autosaveEl, !editor || state.busy);
+    setDisabled(pane.autosaveEl, !capabilities.saving || !editor || state.busy);
 
     const dirty = state.dirty[side];
     setText(pane.saveEl, t('pane.save'));
     pane.saveEl.title = t('pane.saveTitle');
-    setDisabled(pane.saveEl, !editor || state.busy || !dirty);
+    setDisabled(pane.saveEl, !capabilities.saving || !editor || state.busy || !dirty);
     pane.dirtyEl.hidden = !dirty;
     if (dirty) setText(pane.dirtyEl, t('pane.unsaved'));
 
@@ -239,10 +242,10 @@ export function createPaneHost(ctx) {
     );
     setDisabled(pane.revPrevEl, !hasRevisions || state.busy);
     setDisabled(pane.revNextEl, !hasRevisions || state.busy);
-    setDisabled(pane.acceptRevEl, !hasRevisions || state.busy);
-    setDisabled(pane.rejectRevEl, !hasRevisions || state.busy);
-    setDisabled(pane.acceptAllRevEl, !hasRevisions || state.busy);
-    setDisabled(pane.rejectAllRevEl, !hasRevisions || state.busy);
+    setDisabled(pane.acceptRevEl, !capabilities.resolve || !hasRevisions || state.busy);
+    setDisabled(pane.rejectRevEl, !capabilities.resolve || !hasRevisions || state.busy);
+    setDisabled(pane.acceptAllRevEl, !capabilities.resolve || !hasRevisions || state.busy);
+    setDisabled(pane.rejectAllRevEl, !capabilities.resolve || !hasRevisions || state.busy);
     pane.revPrevEl.title = t('pane.revPrev');
     pane.revNextEl.title = t('pane.revNext');
     pane.acceptRevEl.title = t('pane.acceptRev');
@@ -315,7 +318,7 @@ export function createPaneHost(ctx) {
     pane.editor = mounted;
     hooks.onEditor(pane.side, mounted.instance);
     const side = pane.side;
-    if (!state.editMode[side]) {
+    if (!capabilities.editable || !state.editMode[side]) {
       mounted.instance.setEditingMode('viewing');
     } else if (state.trackChanges[side]) {
       mounted.instance.setEditingMode('suggesting');

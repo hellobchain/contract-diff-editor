@@ -24,6 +24,16 @@ function download(blob, fileName) {
 
 export function createActions(ctx, sync) {
   const { state, runtime, hooks, notify } = ctx;
+  // Capabilities come from the host via `ctx.capabilities`, but actions may also be created
+  // directly (e.g. in tests) without them. Default every flag to enabled so an absent
+  // `capabilities` keeps the existing behavior exactly.
+  const caps = ctx.capabilities ?? {};
+  const capabilities = {
+    editable: caps.editable !== false,
+    saving: caps.saving !== false,
+    resolve: caps.resolve !== false,
+    recompute: caps.recompute !== false,
+  };
   const t = ctx.i18n.t;
   const { record: recordApi, doc: docApi, diff: diffApi } = createApiClients(ctx.apiConfig);
   let highlightToken = 0;
@@ -244,6 +254,7 @@ export function createActions(ctx, sync) {
   };
 
   const handleAcceptRight = async () => {
+    if (!capabilities.resolve) return;
     const left = state.leftEditor;
     const result = state.diff;
     const chunk = activeChunk(state);
@@ -300,6 +311,7 @@ export function createActions(ctx, sync) {
   };
 
   const handleKeepLeft = () => {
+    if (!capabilities.resolve) return;
     const chunk = activeChunk(state);
     if (!chunk) return;
     const next = new Set(state.keptLeft);
@@ -313,6 +325,7 @@ export function createActions(ctx, sync) {
   };
 
   const handleAcceptAll = async () => {
+    if (!capabilities.resolve) return;
     const left = state.leftEditor;
     const result = state.diff;
     if (!left || !result || result.chunks.length === 0) return;
@@ -361,6 +374,7 @@ export function createActions(ctx, sync) {
   };
 
   const handleKeepAll = () => {
+    if (!capabilities.resolve) return;
     const result = state.diff;
     if (!result || result.chunks.length === 0) return;
     state.keptLeft = new Set(result.chunks.map((chunk) => chunk.id));
@@ -395,7 +409,7 @@ export function createActions(ctx, sync) {
   const persistSide = async (side) => {
     const editor = side === 'left' ? state.leftEditor : state.rightEditor;
     const name = side === 'left' ? state.leftName : state.rightName;
-    if (!editor || !name) return false;
+    if (!capabilities.saving || !editor || !name) return false;
     const saved = await editor.save();
     const bytes = saved;
     if (side === 'left') state.leftBytes = bytes;
@@ -408,7 +422,7 @@ export function createActions(ctx, sync) {
   };
 
   const handleSave = async (side) => {
-    if (state.busy) return;
+    if (!capabilities.saving || state.busy) return;
     state.busy = true;
     notify();
     try {
@@ -706,6 +720,7 @@ export function createActions(ctx, sync) {
   };
 
   const resolveReview = async (side, action) => {
+    if (!capabilities.resolve) return;
     const editor = side === 'left' ? state.leftEditor : state.rightEditor;
     if (!editor) return;
     const revisions = await revisionListOf(side);
@@ -741,6 +756,7 @@ export function createActions(ctx, sync) {
   };
 
   const resolveAllReview = async (side, action) => {
+    if (!capabilities.resolve) return;
     const editor = side === 'left' ? state.leftEditor : state.rightEditor;
     if (!editor) return;
     state.busy = true;
@@ -802,7 +818,7 @@ export function createActions(ctx, sync) {
   const applyEditingMode = (side) => {
     const editor = side === 'left' ? state.leftEditor : state.rightEditor;
     if (!editor) return;
-    if (!state.editMode[side]) {
+    if (!capabilities.editable || !state.editMode[side]) {
       editor.setEditingMode('viewing');
     } else if (state.trackChanges[side]) {
       editor.setEditingMode('suggesting');
@@ -812,12 +828,14 @@ export function createActions(ctx, sync) {
   };
 
   const toggleEditMode = (side) => {
+    if (!capabilities.editable) return;
     state.editMode[side] = !state.editMode[side];
     applyEditingMode(side);
     notify();
   };
 
   const toggleTrackChanges = (side) => {
+    if (!capabilities.editable) return;
     state.trackChanges[side] = !state.trackChanges[side];
     applyEditingMode(side);
     notify();
@@ -830,6 +848,7 @@ export function createActions(ctx, sync) {
   };
 
   const toggleAutosave = (side) => {
+    if (!capabilities.saving) return;
     state.autosaveEnabled[side] = !state.autosaveEnabled[side];
     if (!state.autosaveEnabled[side] && runtime.autosaveTimers[side]) {
       window.clearTimeout(runtime.autosaveTimers[side]);

@@ -27,6 +27,15 @@ import { createScrollSync } from './sync.js';
  *   - `diffMode`: `'local'` (default) or `'remote'`.
  *   - `recordId`: when set, restores that comparison record instead of starting empty.
  *   - `lang` / `persistLang`.
+ *   - `capabilities`: `{ editable, saving, resolve, recompute }` — the UI behaviors the host
+ *     exposes. Each flag defaults to `true` (fully enabled, current behavior); pass `false`
+ *     to lock the matching interaction down:
+ *       - `editable`: editor content editing. When disabled the panes run in read-only
+ *         (`viewing`) mode, so in-editor typing/formatting and any write-back are refused.
+ *       - `saving`: manual save and autosave.
+ *       - `resolve`: diff write-backs — accept / accept-all / keep / keep-all and the
+ *         accept/reject-revision batch actions.
+ *       - `recompute`: the "recompare" action (recomputes highlights; never mutates bytes).
  */
 export function mountApp(root, options = {}) {
   const i18n = createI18n({
@@ -62,6 +71,20 @@ export function mountApp(root, options = {}) {
 
   const hooks = createHooks();
   const emit = createEmitter();
+
+  /**
+   * Host-declared control capabilities, each defaulting to fully enabled so that omitting
+   * `options.capabilities` keeps the current behavior exactly. When a flag is `false`, the
+   * matching pane control is disabled and its action is guarded in `actions.js`.
+   */
+  const caps = options.capabilities ?? {};
+  const capabilities = {
+    editable: caps.editable !== false,
+    saving: caps.saving !== false,
+    resolve: caps.resolve !== false,
+    recompute: caps.recompute !== false,
+  };
+
   const ctx = {
     state: store.state,
     runtime: store.runtime,
@@ -70,6 +93,7 @@ export function mountApp(root, options = {}) {
     subscribe: store.subscribe,
     notify: store.notify,
     apiConfig,
+    capabilities,
   };
 
   // A host may override save behavior entirely with `options.onSaveSide(id, side, doc, meta)`.
@@ -98,7 +122,11 @@ export function mountApp(root, options = {}) {
     },
     onKeepLeft: actions.handleKeepLeft,
     onKeepAll: actions.handleKeepAll,
-    onRecompute: () => actions.recompute(true),
+    onRecompute: () => {
+      // The recompute capability gates only the explicit user "recompare" click; internal
+      // re-diffs (open document, rule changes) call `recompute` directly and stay available.
+      if (capabilities.recompute) actions.recompute(true);
+    },
     onReport: actions.handleExportReport,
     onToggleSync: actions.toggleSyncScroll,
     onRule: actions.onRuleChange,

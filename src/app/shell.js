@@ -17,6 +17,7 @@ function ruleControl(name, handlers) {
 }
 
 export function createShell(ctx, handlers) {
+  const { capabilities } = ctx;
   const title = h('h1');
   const subtitle = h('p');
 
@@ -251,17 +252,20 @@ export function createShell(ctx, handlers) {
     );
 
     setText(acceptButton, t('action.accept'));
-    setDisabled(acceptButton, !chunk || current.busy);
+    setDisabled(acceptButton, !capabilities.resolve || !chunk || current.busy);
     setText(acceptAllButton, t('action.acceptAll'));
     acceptAllButton.setAttribute('title', t('action.acceptAllTitle'));
-    setDisabled(acceptAllButton, !hasChunks || current.busy);
+    setDisabled(acceptAllButton, !capabilities.resolve || !hasChunks || current.busy);
     setText(keepButton, t('action.keep'));
-    setDisabled(keepButton, !chunk || current.busy);
+    setDisabled(keepButton, !capabilities.resolve || !chunk || current.busy);
     setText(keepAllButton, t('action.keepAll'));
     keepAllButton.setAttribute('title', t('action.keepAllTitle'));
-    setDisabled(keepAllButton, !hasChunks || current.busy);
+    setDisabled(keepAllButton, !capabilities.resolve || !hasChunks || current.busy);
     setText(recomputeButton, t('action.recompute'));
-    setDisabled(recomputeButton, !current.leftEditor || !current.rightEditor);
+    setDisabled(
+      recomputeButton,
+      !capabilities.recompute || !current.leftEditor || !current.rightEditor,
+    );
     setText(reportButton, t('action.report'));
     setDisabled(reportButton, !hasChunks || current.busy);
 
