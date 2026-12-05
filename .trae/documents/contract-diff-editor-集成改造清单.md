@@ -1,14 +1,14 @@
 # `contract-diff-editor` 深度集成改造清单
 
 > 面向对象：`D:\code\other`（contract-diff-editor）的维护者
-> 目的：使该"合同差异比对编辑器"能被宿主工程（中交合同系统，Vue 2）在**范本审查**模块中深度集成
+> 目的：使该"合同差异比对编辑器"能被宿主工程在**范本审查**模块中深度集成
 > 当前形态：纯 ESM JS（`type: module` / Vite / vitest），无框架，对外仅暴露 `mountApp(root, options)`
 
 ---
 
 ## 一、核心症结
 
-现役 `mountApp(root, options)`（`src/app/app.js`）把整个比对应用挂进一个 `div`，`options` 仅有 `lang / persistLang / recordId`，**没有对外读写能力**。宿主（中交合同系统）要在其上叠加"风险点定位 + 点击双屏联动 + 修订痕迹 + 范本审查"，必须让编辑器从「自包含黑盒应用」演进为「可嵌入、可驱动、可查询」的组件。
+现役 `mountApp(root, options)`（`src/app/app.js`）把整个比对应用挂进一个 `div`，`options` 仅有 `lang / persistLang / recordId`，**没有对外读写能力**。宿主要在其上叠加"风险点定位 + 点击双屏联动 + 修订痕迹 + 范本审查"，必须让编辑器从「自包含黑盒应用」演进为「可嵌入、可驱动、可查询」的组件。
 
 **约定总原则：**
 - 宿主负责「业务与规则」：范本风险清单、审查结果、风险点 → blockId 的映射。
