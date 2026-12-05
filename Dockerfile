@@ -30,9 +30,10 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force \
     && find node_modules/@docx-editor.dev/core/dist -name '*.d.ts' -delete
 
 # LibreOffice headless converts legacy .doc uploads to .docx. fonts-noto-cjk keeps
-# Chinese text from turning into tofu during conversion. soffice's first-run profile
-# is redirected to a writable temp dir via --env:UserInstallation (set in convert.ts),
-# so it never touches a read-only filesystem.
+# Chinese text from turning into tofu during conversion. default-jre-headless provides
+# the Java runtime that LibreOffice's javaldx needs for the MS Word 97 filter. soffice's
+# first-run profile is redirected to a writable temp dir via -env:UserInstallation
+# (set in convert.js), so it never touches a read-only filesystem.
 RUN if [ "$WITH_CONVERT" = "true" ]; then \
       sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || \
       sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list && \
@@ -40,6 +41,7 @@ RUN if [ "$WITH_CONVERT" = "true" ]; then \
       && apt-get install -y --no-install-recommends \
           libreoffice-writer \
           fonts-noto-cjk \
+          default-jre-headless \
       && rm -rf /var/lib/apt/lists/* \
       && soffice --version >/dev/null 2>&1; \
     fi
