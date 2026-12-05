@@ -215,6 +215,7 @@ export function mountApp(root, options = {}) {
 
   // Restore documents so a refresh keeps them: from a comparison record when `recordId` is
   // set (compare page), otherwise from the current-session store.
+  let disposed = false;
   const restoreDocuments = async () => {
     const restoreSide = async (
       side,
@@ -224,6 +225,8 @@ export function mountApp(root, options = {}) {
         import('../docx/review'),
         import('../docx/format'),
       ]);
+      // The resolves above may land after destroy(); never touch a torn-down instance.
+      if (disposed) return;
       const meta = inspectReview(doc.bytes);
       const hasRevisions = meta.revisions > 0;
       const formats = hasRevisions ? null : readParagraphFormats(doc.bytes);
@@ -250,6 +253,7 @@ export function mountApp(root, options = {}) {
         note: hasRevisions ? msg('msg.revisionNote') : '',
       });
       ctx.notify();
+      if (disposed) return;
       await ctx.hooks.loadDocument(side, doc.bytes);
     };
 
@@ -335,6 +339,7 @@ export function mountApp(root, options = {}) {
       return createApiClients(ctx.apiConfig);
     },
     destroy() {
+      disposed = true;
       unsubscribeLang();
       panes.destroyEditor(paneViews.left);
       panes.destroyEditor(paneViews.right);
@@ -345,6 +350,8 @@ export function mountApp(root, options = {}) {
       // Remove only the node this editor appended; never touch the host container.
       shell.root.remove();
       emit.emit('destroy');
+      // None of the instance's events may reach a host after teardown.
+      emit.dispose();
     },
   };
 }

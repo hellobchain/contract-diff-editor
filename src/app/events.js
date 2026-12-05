@@ -33,5 +33,13 @@ export function createEmitter() {
     }
   };
 
-  return { on, off, emit };
+  return {
+    on,
+    off,
+    emit,
+    /** Drops every registered handler after the instance is torn down, so late async emits no-op. */
+    dispose() {
+      handlers.clear();
+    },
+  };
 }

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-lib/
+.eslintcache
 tasks/
 .qoder-office-docx-locks/
 .trae-html-share-packages/

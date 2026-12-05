@@ -103,7 +103,7 @@ export class TaskStore {
 
   /** Tasks left mid-flight by a restart can never finish, so they are marked failed. */
   async recoverInterrupted() {
-    let entries = [];
+    let entries;
     try {
       entries = await readdir(this.root);
     } catch {

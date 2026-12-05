@@ -76,7 +76,7 @@ export class RecordStore {
   }
 
   async list() {
-    let entries = [];
+    let entries;
     try {
       entries = await readdir(this.root);
     } catch {

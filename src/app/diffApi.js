@@ -52,7 +52,7 @@ export function createDiffApi(options = {}) {
     }
     const data = await response.json();
     if (!data || !Array.isArray(data.chunks)) {
-      throw new Error('比对服务返回结果结构不完整：缺少 chunks');
+      throw new Error('Compare result is malformed: missing chunks');
     }
     return {
       chunks: data.chunks,

@@ -82,7 +82,7 @@ describe('createDiffApi.compare', () => {
   it('defaults to the same-origin /api prefix', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url) => new Response(JSON.stringify(remoteResult()), { status: 200 })),
+      vi.fn(async () => new Response(JSON.stringify(remoteResult()), { status: 200 })),
     );
     const api = createDiffApi({});
     await api.compare(new Uint8Array([1]), new Uint8Array([2]), {});
@@ -109,7 +109,7 @@ describe('createDiffApi.compare', () => {
     );
     const api = createDiffApi({ base: 'http://diff.example.com' });
     await expect(api.compare(new Uint8Array([1]), new Uint8Array([2]), {})).rejects.toThrow(
-      '缺少 chunks',
+      'missing chunks',
     );
   });
 });

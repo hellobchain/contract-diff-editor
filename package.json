@@ -7,8 +7,7 @@
     ".": "./src/index.js",
     "./lib": "./dist-lib/contract-diff-editor.js",
     "./styles.css": "./src/styles.css",
-    "./index.js": "./src/index.js",
-    "./*": "./src/*"
+    "./index.js": "./src/index.js"
   },
   "files": [
     "dist-lib",
@@ -24,6 +23,10 @@
     "server": "node server/main.js",
     "start": "node server/main.js",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "node e2e/run-e2e.mjs",
@@ -37,8 +40,12 @@
     "string-similarity-js": "^2.1.4"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "jsdom": "^31.0.1",
     "playwright-core": "^1.65.2",
+    "prettier": "^3.10.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }
