@@ -223,7 +223,12 @@ export function createShell(ctx, handlers) {
     );
     chips.similarity.hidden = current.similarity === null;
 
-    const hasChunks = Boolean(current.diff && current.diff.chunks.length > 0);
+    // A chunk is "navigable" only when it is not kept-left. When every chunk has been kept
+    // (or the diff is empty), prev/next and the batch actions are disabled instead of silently
+    // doing nothing on click.
+    const hasChunks = Boolean(
+      current.diff && current.diff.chunks.some((c) => !current.keptLeft.has(c.id)),
+    );
     const chunk = activeChunk(current);
     const index = activeIndex(current);
 
