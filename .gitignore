@@ -7,3 +7,4 @@ tasks/
 .trae-html-share-packages/
 *.log
 docs/
+.trae/
