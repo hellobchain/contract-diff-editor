@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { ConvertError, convertDocToDocx } from './convert.js';
-import { parseRules, runDiffJob } from './diff.js';
+import { parseRules, runDiffJob, runTemplateMatchJob } from './diff.js';
 import { MultipartError, parseMultipart } from './multipart.js';
 import { RecordStore } from './records.js';
 import { serveStatic } from './static.js';
@@ -166,6 +166,56 @@ function isDocSide(value) {
   return value === 'left' || value === 'right';
 }
 
+/**
+ * POST /api/template-match — converts an externally produced `template_match` result
+ * (contract vs template) into the `chunks[]` shape the browser renders. Multipart fields:
+ * `contract` (DOCX), `template` (DOCX), `templateMatch` (JSON).
+ */
+async function handleTemplateMatch(req, res) {
+  if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /api/template-match');
+
+  const contentType = req.headers['content-type'] ?? '';
+  if (!/multipart\/form-data/i.test(contentType)) {
+    throw new HttpError(415, '仅支持 multipart/form-data');
+  }
+  const body = await readBody(req, MAX_UPLOAD_BYTES);
+  let parts;
+  try {
+    parts = parseMultipart(body, contentType);
+  } catch (error) {
+    if (error instanceof MultipartError) throw new HttpError(400, error.message);
+    throw error;
+  }
+
+  const contract = parts.find((part) => part.name === 'contract');
+  const template = parts.find((part) => part.name === 'template');
+  if (!contract?.fileName || !template?.fileName) {
+    throw new HttpError(400, '缺少 contract 或 template 文件');
+  }
+  assertDocx(contract.data, 'contract');
+  assertDocx(template.data, 'template');
+
+  const matchField = parts.find((part) => part.name === 'templateMatch');
+  if (!matchField || matchField.data.length === 0) {
+    throw new HttpError(400, '缺少 templateMatch JSON');
+  }
+  let templateMatch;
+  try {
+    templateMatch = JSON.parse(matchField.data.toString('utf8'));
+  } catch {
+    throw new HttpError(400, 'templateMatch 不是合法的 JSON');
+  }
+
+  const result = runTemplateMatchJob({
+    contractBytes: contract.data,
+    templateBytes: template.data,
+    contractFileName: contract.fileName,
+    templateFileName: template.fileName,
+    templateMatch,
+  });
+  sendJson(res, 200, result);
+}
+
 async function handleConvert(req, res) {
   if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /api/convert-docx');
 
@@ -325,6 +375,10 @@ async function handleApi(req, res, segments) {
   const [resource, taskId, action] = segments;
   if (resource === 'convert-docx') {
     await handleConvert(req, res);
+    return;
+  }
+  if (resource === 'template-match') {
+    await handleTemplateMatch(req, res);
     return;
   }
   if (resource === 'records') {

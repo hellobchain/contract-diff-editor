@@ -52,6 +52,7 @@ APP_CORS_ORIGINS=* npm run server
 | `DELETE /api/records/:id`           | 删除比对记录                                   |
 | `POST /api/records/:id/sides/:side` | 比对页编辑保存时把某侧写回记录自身             |
 | `POST /api/convert-docx`            | 把 `.doc` 转成 `.docx`（需服务端 LibreOffice） |
+| `POST /api/template-match`          | 把外部 `template_match` 结果转换为 `chunks[]`  |
 
 错误响应统一为 `{ "error": "说明" }`。常见状态码：`400`（缺文件、非 DOCX、`rules` 非 JSON、multipart 字段数量超限）、`404`（未知任务/接口/记录）、`405`（方法不符）、`409`（结果未就绪 / 删除进行中的任务）、`413`（超过上传上限）、`415`（非 multipart）、`422`（文档转换失败）、`503`（服务端未安装 LibreOffice）。
 
@@ -307,6 +308,97 @@ DOCS_DIR/<记录id>/
 **响应 `200`**：body 为转换后的 `.docx` 字节流，`Content-Type` 为 `application/vnd.openxmlformats-officedocument.wordprocessingml.document`，文件名（`.doc` → `.docx`）在 `X-Doc-Name` 头（URL 编码）。
 
 **错误**：`400`（缺 `file`、非 `.doc`）、`405`（非 POST）、`413`（超上限）、`415`（非 multipart）、`422`（转换失败或产物无效）、`503`（服务端未安装 LibreOffice）。
+
+---
+
+## 模板匹配转换
+
+把外部系统（如 AI 比对服务）返回的 `template_match` 结果（合同 vs 模板）转换为前端可渲染的 `chunks[]` 结构。`template_match` 的差异点用「全局字符偏移」定位，本接口借助合同/模板 DOCX 的段落切分，把偏移换算成「段落 blockId + 段内 `{start,length}`」，并映射为 `modified` / `added` / `deleted` 三种 kind。
+
+> 仅用于展示（双屏高亮、计数、导航、差异卡片）。`same_matches`（一致片段）、`missing` 锚点、`FILL`/`INSERT` 的精确 `edits` 在 `chunks[]` 中没有对应落点，转换时会降级或丢弃，不支持接受/拒绝闭环。
+
+### `POST /api/template-match`
+
+**请求**：`multipart/form-data`
+
+| 字段            | 必填 | 说明                                                       |
+| --------------- | ---- | ---------------------------------------------------------- |
+| `contract`      | 是   | 合同 `.docx` 文件（`template_match` 的 `start/end` 相对其全文） |
+| `template`      | 是   | 模板 `.docx` 文件（`template_match` 的 `template_start/end` 相对其全文） |
+| `templateMatch` | 是   | JSON 字符串，外部返回的 `template_match` 结果              |
+
+`templateMatch` 结构（`delta.template_match`）：
+
+```jsonc
+{
+  "stats": { "same_ratio": 0.845, "version_mismatch": false /* … */ },
+  "foci": [
+    {
+      "focus_id": "N001",
+      "kind": "REPLACE", // FILL | REPLACE | INSERT | NEW | REMOVED
+      "start": 0,        // 合同侧全局字符偏移（左闭）
+      "end": 10,         // 合同侧全局字符偏移（右开）
+      "text": "东主塔及Z3#过渡墩",
+      "template_start": 0, // 模板侧全局字符偏移；NEW 时为 null
+      "template_end": 4,   // 模板侧全局字符偏移；NEW 时为 null
+      "template_text": "中交路建"
+    }
+  ],
+  "missing": [ /* … */ ],
+  "same_matches": [ /* … */ ]
+}
+```
+
+**kind 映射**：
+
+| `template_match.kind` | → `chunks[].kind` | 说明                                   |
+| --------------------- | ----------------- | -------------------------------------- |
+| `REPLACE`             | `modified`        | 替换模板原有文字                       |
+| `FILL`                | `modified`        | 填空（降级，`edits` 为空）             |
+| `INSERT`              | `modified`        | 句内新增（降级，`edits` 为空）         |
+| `NEW`                 | `added`           | 整句新增，合同侧 `left` 为 `null`      |
+| `REMOVED`             | `deleted`         | 句内删除，合同侧零宽、模板侧 `right` 为 `null` |
+
+**响应 `200`**
+
+```jsonc
+{
+  "generatedAt": "2026-12-07T09:00:00.000Z",
+  "contract": { "fileName": "contract.docx", "paragraphs": 1230 },
+  "template": { "fileName": "template.docx", "paragraphs": 1097 },
+  "stats": { "modified": 168, "added": 303, "deleted": 22, "formatted": 0, "total": 493, "groups": 493 },
+  "chunks": [
+    {
+      "id": "tm:N001",
+      "kind": "modified", // modified | added | deleted
+      "scope": "body", // body | header | footer | other
+      "left": { "blockId": "/word/document.xml#0.0.12", "text": "…" }, // 新增时为 null
+      "right": { "blockId": "/word/document.xml#0.0.12", "text": "…" }, // 删除时为 null
+      "leftRanges": [{ "start": 0, "length": 10 }],
+      "rightRanges": [{ "start": 0, "length": 4 }],
+      "leftSensitive": [],
+      "rightSensitive": [],
+      "edits": [],
+      "sensitiveOnly": false,
+      "formatChanged": false,
+      "formatSummary": ""
+    }
+  ]
+}
+```
+
+`chunks[]` 结构与 `POST /api/tasks` 的结果一致，前端渲染层可直接消费。`stats` 的 `modified`/`added`/`deleted` 分别对应 `REPLACE`+`FILL`+`INSERT`、`NEW`、`REMOVED` 的数量。
+
+**错误**：`400`（缺 `contract`/`template`、非 DOCX、缺或非法 `templateMatch` JSON）、`405`（非 POST）、`413`（超上限）、`415`（非 multipart）、`500`（合同/模板解析失败）。
+
+### 调用示例
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/template-match \
+  -F contract=@contract.docx \
+  -F template=@template.docx \
+  -F 'templateMatch={"foci":[{"focus_id":"N001","kind":"REPLACE","start":0,"end":10,"text":"东主塔及Z3#过渡墩","template_start":0,"template_end":4,"template_text":"中交路建"}]}'
+```
 
 ---
 

@@ -5,6 +5,7 @@ import { inspectReview } from '../src/docx/review.js';
 import { computeScopedDiff, toParaInfos } from '../src/diff/engine.js';
 import { DEFAULT_RULES } from '../src/diff/normalize.js';
 import { computeSimilarity } from '../src/diff/similarity.js';
+import { templateMatchToChunks } from '../src/diff/templateMatch.js';
 
 function asBoolean(value, fallback) {
   return typeof value === 'boolean' ? value : fallback;
@@ -104,6 +105,39 @@ export function runDiffJob(input) {
       comments: rightReview.comments,
     },
     similarity: computeSimilarity(result.chunks, leftParas, rightParas),
+    stats: result.stats,
+    chunks: result.chunks.map(toResultChunk),
+  };
+}
+
+/**
+ * Converts an externally produced `template_match` result (contract vs template) into the
+ * same `chunks[]` shape the browser renders. The contract/template DOCX are read headlessly
+ * to locate each focus's global character offset onto a paragraph, then mapped to
+ * `modified/added/deleted` chunks for display only (no accept/reject).
+ */
+export function runTemplateMatchJob(input) {
+  const contractRead = readParagraphs(input.contractBytes);
+  if (!contractRead.ok) throw new Error(`合同文档无法解析：${contractRead.reason ?? '未知原因'}`);
+  const templateRead = readParagraphs(input.templateBytes);
+  if (!templateRead.ok) throw new Error(`模板文档无法解析：${templateRead.reason ?? '未知原因'}`);
+
+  const result = templateMatchToChunks(
+    input.templateMatch,
+    contractRead.paragraphs,
+    templateRead.paragraphs,
+  );
+
+  return {
+    generatedAt: new Date().toISOString(),
+    contract: {
+      fileName: input.contractFileName,
+      paragraphs: contractRead.paragraphs.length,
+    },
+    template: {
+      fileName: input.templateFileName,
+      paragraphs: templateRead.paragraphs.length,
+    },
     stats: result.stats,
     chunks: result.chunks.map(toResultChunk),
   };
