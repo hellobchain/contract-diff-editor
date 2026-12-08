@@ -100,7 +100,12 @@ try {
   });
   check('选中一段中文文本作为批注锚点', sel.ok, sel.text ?? '');
 
-  // Open the comments panel and add a comment through the UI.
+  // Open the comments panel and add a comment through the UI. The panel is hidden by default
+  // (to keep the editor tall), so reveal it via the header toggle first.
+  check('批注面板默认隐藏', (await page.getByTestId('comments-panel').isVisible()) === false);
+  await page.locator('.panel-toggle').nth(1).click();
+  await page.waitForTimeout(150);
+  check('批注面板显示', (await page.getByTestId('comments-panel').isVisible()) === true);
   check('批注面板默认收起', (await page.locator('.cm-panel--open').count()) === 0);
   await page.locator('.cm-toggle').click();
   await page.waitForTimeout(150);

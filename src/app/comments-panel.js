@@ -28,6 +28,8 @@ export function createCommentsPanel(opts, ctx) {
   };
 
   let expanded = false;
+  // Hidden by default so the editor keeps the full height; revealed via `setVisible(true)`.
+  let visible = false;
 
   const toggleBtn = h('button', {
     class: 'cm-toggle',
@@ -59,7 +61,7 @@ export function createCommentsPanel(opts, ctx) {
 
   const root = h('div', {
     class: 'cm-panel',
-    attrs: { 'data-testid': 'comments-panel' },
+    attrs: { 'data-testid': 'comments-panel', hidden: '' },
     children: [head, body],
   });
 
@@ -67,6 +69,12 @@ export function createCommentsPanel(opts, ctx) {
     expanded = !expanded;
     setClass(root, 'cm-panel--open', expanded);
     toggleBtn.setAttribute('aria-expanded', String(expanded));
+  }
+
+  /** Show/hide the whole panel; the host wires this to a toolbar toggle. */
+  function setVisible(next) {
+    visible = Boolean(next);
+    root.hidden = !visible;
   }
 
   function submitAdd() {
@@ -185,5 +193,5 @@ export function createCommentsPanel(opts, ctx) {
 
   function dispose() {}
 
-  return { root, render, dispose };
+  return { root, render, dispose, setVisible };
 }

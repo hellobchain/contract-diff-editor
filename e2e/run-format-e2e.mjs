@@ -86,9 +86,14 @@ try {
   );
   await page.waitForTimeout(1200);
 
-  // The formatting panel renders in both modes; verify it exists and toggles open.
+  // The formatting panel renders in both modes; verify it exists and toggles open. It is hidden
+  // by default (to keep the editor tall), so reveal it via the header toggle first.
   const panel = page.getByTestId('formatting-panel');
   check('排版面板渲染', (await panel.count()) === 1);
+  check('排版面板默认隐藏', (await panel.isVisible()) === false);
+  await page.locator('.panel-toggle').first().click();
+  await page.waitForTimeout(150);
+  check('排版面板显示', (await panel.isVisible()) === true);
   check('排版面板默认收起', (await page.locator('.fmt-panel--open').count()) === 0);
   await page.locator('.fmt-toggle').click();
   await page.waitForTimeout(150);

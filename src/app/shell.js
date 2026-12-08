@@ -65,20 +65,22 @@ export function createShell(ctx, handlers) {
     children: langButtons.map((entry) => entry.button),
   });
 
+  const fileBar = h('div', {
+    class: 'file-bar',
+    children: [
+      ...exportButtons.map((entry) => entry.button),
+      ...exportRevButtons.map((entry) => entry.button),
+      ...exportTextButtons.map((entry) => entry.button),
+      ...exportPdfButtons.map((entry) => entry.button),
+      langGroup,
+    ],
+  });
+
   const header = h('header', {
     class: 'app-header',
     children: [
       h('div', { class: 'brand', children: [title, subtitle] }),
-      h('div', {
-        class: 'file-bar',
-        children: [
-          ...exportButtons.map((entry) => entry.button),
-          ...exportRevButtons.map((entry) => entry.button),
-          ...exportTextButtons.map((entry) => entry.button),
-          ...exportPdfButtons.map((entry) => entry.button),
-          langGroup,
-        ],
-      }),
+      fileBar,
     ],
   });
 
@@ -126,6 +128,19 @@ export function createShell(ctx, handlers) {
   });
   const storyControl = ruleControl('headersFooters', handlers);
 
+  const actionGroup = h('div', {
+    class: 'action-group',
+    children: [
+      acceptButton,
+      acceptAllButton,
+      keepButton,
+      keepAllButton,
+      recomputeButton,
+      reportButton,
+      syncButton,
+    ],
+  });
+
   const toolbar = h('div', {
     class: 'toolbar',
     children: [
@@ -136,18 +151,7 @@ export function createShell(ctx, handlers) {
           h('div', { class: 'toolbar-sep', attrs: { 'aria-hidden': 'true' } }),
           h('div', { class: 'nav-group', children: [prevButton, navCount, nextButton] }),
           h('div', { class: 'toolbar-sep', attrs: { 'aria-hidden': 'true' } }),
-          h('div', {
-            class: 'action-group',
-            children: [
-              acceptButton,
-              acceptAllButton,
-              keepButton,
-              keepAllButton,
-              recomputeButton,
-              reportButton,
-              syncButton,
-            ],
-          }),
+          actionGroup,
         ],
       }),
       h('div', {
@@ -203,6 +207,32 @@ export function createShell(ctx, handlers) {
     },
     ctx,
   );
+
+  // Both sidebars are hidden by default so the document editor keeps the full height; these
+  // header toggles reveal them on demand (available in both compare and edit modes).
+  const fmtToggle = h('button', {
+    class: 'toggle panel-toggle',
+    attrs: { type: 'button', 'aria-pressed': 'false' },
+    on: {
+      click: () => {
+        const next = formatting.root.hidden;
+        formatting.setVisible(next);
+        fmtToggle.setAttribute('aria-pressed', String(next));
+      },
+    },
+  });
+  const cmToggle = h('button', {
+    class: 'toggle panel-toggle',
+    attrs: { type: 'button', 'aria-pressed': 'false' },
+    on: {
+      click: () => {
+        const next = comments.root.hidden;
+        comments.setVisible(next);
+        cmToggle.setAttribute('aria-pressed', String(next));
+      },
+    },
+  });
+  fileBar.append(fmtToggle, cmToggle);
 
   const tabButtons = ['left', 'right'].map((side) => ({
     side,
@@ -351,6 +381,11 @@ export function createShell(ctx, handlers) {
     setText(syncButton, t(current.syncScroll ? 'action.syncScrollOn' : 'action.syncScrollOff'));
     syncButton.setAttribute('aria-pressed', String(current.syncScroll));
     syncButton.setAttribute('title', t('action.syncScrollTitle'));
+
+    setText(fmtToggle, t('action.toggleFormat'));
+    fmtToggle.setAttribute('title', t('action.toggleFormatTitle'));
+    setText(cmToggle, t('action.toggleComments'));
+    cmToggle.setAttribute('title', t('action.toggleCommentsTitle'));
 
     const ruleText = {
       whitespace: t('rules.whitespace'),

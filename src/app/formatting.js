@@ -47,6 +47,10 @@ export function createFormattingPanel(opts, ctx) {
   let editor = null;
   let offSelection = null;
   let expanded = false;
+  // The whole panel is hidden by default so the document editor keeps the full height; the
+  // host reveals it via `setVisible(true)` (e.g. a toolbar toggle). `expanded` only controls
+  // whether the body is shown once the panel is visible.
+  let visible = false;
 
   const makeToggle = (label, kind) =>
     h('button', {
@@ -172,7 +176,7 @@ export function createFormattingPanel(opts, ctx) {
 
   const root = h('div', {
     class: 'fmt-panel',
-    attrs: { 'data-testid': 'formatting-panel' },
+    attrs: { 'data-testid': 'formatting-panel', hidden: '' },
     children: [h('div', { class: 'fmt-panel__head', children: [toggleBtn] }), content],
   });
 
@@ -180,6 +184,12 @@ export function createFormattingPanel(opts, ctx) {
     expanded = !expanded;
     setClass(root, 'fmt-panel--open', expanded);
     toggleBtn.setAttribute('aria-expanded', String(expanded));
+  }
+
+  /** Show/hide the whole panel; the host wires this to a toolbar toggle. */
+  function setVisible(next) {
+    visible = Boolean(next);
+    root.hidden = !visible;
   }
 
   /** Reflect the live selection formatting onto the controls (no re-render needed). */
@@ -256,5 +266,5 @@ export function createFormattingPanel(opts, ctx) {
     editor = null;
   }
 
-  return { root, render, dispose };
+  return { root, render, dispose, setVisible };
 }
