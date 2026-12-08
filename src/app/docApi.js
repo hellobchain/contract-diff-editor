@@ -39,5 +39,23 @@ export function createDocApi(options = {}) {
     return response.arrayBuffer();
   };
 
-  return { convert };
+  /** Exports a `.docx` file to PDF via the server (LibreOffice). Returns the PDF bytes. */
+  const exportPdf = async (file) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const response = await fetch(`${base}/export-pdf`, { method: 'POST', body: form, headers });
+    if (!response.ok) {
+      let message = `HTTP ${response.status}`;
+      try {
+        const body = await response.json();
+        if (body.error) message = body.error;
+      } catch {
+        // Keep the status fallback.
+      }
+      throw new Error(message);
+    }
+    return response.arrayBuffer();
+  };
+
+  return { convert, exportPdf };
 }

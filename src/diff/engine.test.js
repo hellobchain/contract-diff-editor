@@ -246,6 +246,27 @@ describe('computeScopedDiff', () => {
     expect(result.chunks.map((chunk) => chunk.kind).sort()).toEqual(['added', 'deleted']);
     expect(result.leftToRight.has(headerId)).toBe(false);
   });
+
+  it('skips footnotes by default and diffs them when enabled', () => {
+    const footnoteId = '/word/footnotes.xml#0.0';
+    const skipped = computeScopedDiff(
+      [para(bodyId(0), '正文。', 0), para(footnoteId, '旧脚注', 1)],
+      [para(bodyId(0), '正文。', 0), para(footnoteId, '新脚注', 1)],
+      DEFAULT_RULES,
+    );
+    expect(skipped.chunks).toHaveLength(0);
+
+    const enabled = computeScopedDiff(
+      [para(bodyId(0), '正文。', 0), para(footnoteId, '旧脚注', 1)],
+      [para(bodyId(0), '正文。', 0), para(footnoteId, '新脚注', 1)],
+      DEFAULT_RULES,
+      undefined,
+      true,
+    );
+    expect(enabled.chunks).toHaveLength(1);
+    expect(enabled.chunks[0].left?.blockId).toBe(footnoteId);
+    expect(enabled.stats.modified).toBe(1);
+  });
 });
 
 describe('toParaInfos', () => {

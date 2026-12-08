@@ -62,11 +62,12 @@ export function createDocumentApi(options = {}) {
     return await response.json();
   };
 
-  const createFromTemplate = async (name) => {
-    const response = await fetch(`${base}/documents/templates`, {
+  /** Creates a standalone document from a stored template by id. */
+  const createFromTemplate = async (id) => {
+    const response = await fetch(`${base}/documents/templates/${id}/use`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: '{}',
     });
     if (!response.ok) {
       let message = `HTTP ${response.status}`;
@@ -79,6 +80,34 @@ export function createDocumentApi(options = {}) {
       throw new Error(message);
     }
     return await response.json();
+  };
+
+  /** Uploads a new template (docx bytes) with optional category/description. */
+  const uploadTemplate = async (bytes, name, category, description) => {
+    const form = new FormData();
+    form.append('file', new Blob([bytes]), name);
+    if (category) form.append('category', category);
+    if (description) form.append('description', description);
+    const response = await fetch(`${base}/documents/templates`, {
+      method: 'POST',
+      body: form,
+      headers,
+    });
+    if (!response.ok) {
+      let message = `HTTP ${response.status}`;
+      try {
+        const body = await response.json();
+        if (body.error) message = body.error;
+      } catch {
+        // Keep the status fallback.
+      }
+      throw new Error(message);
+    }
+    return await response.json();
+  };
+
+  const deleteTemplate = async (id) => {
+    await fetch(`${base}/documents/templates/${id}`, { method: 'DELETE', headers });
   };
 
   /**
@@ -186,6 +215,8 @@ export function createDocumentApi(options = {}) {
     remove,
     listTemplates,
     createFromTemplate,
+    uploadTemplate,
+    deleteTemplate,
     startCompare,
     listVersions,
     snapshotVersion,

@@ -2,6 +2,7 @@ import { blankDocumentBytes } from '@docx-editor.dev/core';
 import { createDocumentApi } from '../app/documentApi.js';
 import { createRecordApi } from '../app/recordApi.js';
 import { navigate } from './router.js';
+import { openTemplateDialog } from './templateDialog.js';
 import { openVersionDialog } from './versionDialog.js';
 
 const ICON_MARK = `
@@ -65,7 +66,7 @@ export async function mountHome(root) {
   const templateBtn = document.createElement('button');
   templateBtn.className = 'ghost';
   templateBtn.innerHTML = `${ICON_SUB}<span>从模板新建</span>`;
-  templateBtn.addEventListener('click', () => void pickTemplate(documents, templateBtn));
+  templateBtn.addEventListener('click', () => void pickTemplate(documents));
 
   actions.append(blankBtn, templateBtn);
   header.append(titleBlock, actions);
@@ -102,32 +103,8 @@ async function createBlank(documents) {
   navigate({ name: 'doc', id: meta.id });
 }
 
-async function pickTemplate(documents, button) {
-  const templates = await documents.listTemplates();
-  if (templates.length === 0) {
-    button.textContent = '暂无模板';
-    window.setTimeout(() => {
-      button.innerHTML = `${ICON_SUB}<span>从模板新建</span>`;
-    }, 1500);
-    return;
-  }
-  const menu = document.createElement('div');
-  menu.className = 'home-template-menu';
-  for (const name of templates) {
-    const item = document.createElement('button');
-    item.className = 'home-template-item';
-    item.textContent = name;
-    item.addEventListener('click', async () => {
-      menu.remove();
-      const meta = await documents.createFromTemplate(name);
-      navigate({ name: 'doc', id: meta.id });
-    });
-    menu.append(item);
-  }
-  button.parentElement.append(menu);
-  menu.addEventListener('click', (event) => {
-    if (event.target === menu) menu.remove();
-  });
+async function pickTemplate(documents) {
+  await openTemplateDialog({ documents });
 }
 
 function section(title, subtitle) {

@@ -177,6 +177,59 @@ describe('RecordStore', () => {
     ).toBe(false);
   });
 
+  describe('optimistic-lock conflict guard', () => {
+    it('writes through when expectBytes matches the current bytes', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.create(input());
+
+      const result = await store.update(meta.id, 'left', {
+        name: 'edited.docx',
+        bytes: new Uint8Array([9, 9, 9]),
+        expectBytes: new Uint8Array([1, 2, 3]),
+      });
+      expect(result).toBe(true);
+      const loaded = await store.load(meta.id);
+      expect(Array.from(loaded.left.bytes)).toEqual([9, 9, 9]);
+    });
+
+    it('skips the write and reports a conflict when expectBytes is stale', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.create(input());
+
+      // Another session saved first, so the record now holds [7,7,7].
+      await store.update(meta.id, 'left', { name: 'x', bytes: new Uint8Array([7, 7, 7]) });
+
+      const result = await store.update(meta.id, 'left', {
+        name: 'edited.docx',
+        bytes: new Uint8Array([9, 9, 9]),
+        expectBytes: new Uint8Array([1, 2, 3]),
+      });
+      expect(result.conflict).toBe(true);
+      expect(Array.from(result.latestBytes)).toEqual([7, 7, 7]);
+      // The conflicting write was NOT applied.
+      const loaded = await store.load(meta.id);
+      expect(Array.from(loaded.left.bytes)).toEqual([7, 7, 7]);
+      expect(loaded.left.name).toBe('x');
+    });
+
+    it('remains backward-compatible when expectBytes is omitted', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.create(input());
+
+      await store.update(meta.id, 'left', { name: 'x', bytes: new Uint8Array([7, 7, 7]) });
+      const result = await store.update(meta.id, 'left', {
+        name: 'overwrite.docx',
+        bytes: new Uint8Array([9, 9, 9]),
+      });
+      expect(result).toBe(true);
+      const loaded = await store.load(meta.id);
+      expect(Array.from(loaded.left.bytes)).toEqual([9, 9, 9]);
+    });
+  });
+
   it('rejects non-UUID record ids', () => {
     const store = new RecordStore(tempRoot());
     expect(store.isRecordId('not-a-uuid')).toBe(false);
@@ -321,6 +374,61 @@ describe('RecordStore', () => {
       }
       const versions = await store.listVersions(meta.id);
       expect(versions.length).toBe(20);
+    });
+  });
+
+  describe('templates', () => {
+    it('creates a template that owns only the left side with category/description', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createTemplate({
+        leftName: '条款.docx',
+        leftBytes: new Uint8Array([7, 8, 9]),
+        category: '付款',
+        description: '付款条款模板',
+      });
+
+      expect(meta.type).toBe('template');
+      expect(meta.category).toBe('付款');
+      expect(meta.description).toBe('付款条款模板');
+      const files = readdirSync(path.join(store.root, meta.id)).sort();
+      expect(files).toEqual(['left.docx', 'left.original.docx', 'meta.json']);
+    });
+
+    it('lists templates separately from docs and compares', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const template = await store.createTemplate({ leftName: 't.docx', leftBytes: new Uint8Array([1]) });
+      const doc = await store.createDocument({ leftName: 'd.docx', leftBytes: new Uint8Array([2]) });
+      const compare = await store.create(input({ leftName: 'c.docx' }));
+
+      const templates = await store.list('template');
+      const docs = await store.list('doc');
+      expect(templates.map((r) => r.id)).toEqual([template.id]);
+      expect(docs.map((r) => r.id)).toEqual([doc.id]);
+      expect((await store.list('compare')).map((r) => r.id)).toEqual([compare.id]);
+    });
+
+    it('loads a template with only a left side', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createTemplate({ leftName: 't.docx', leftBytes: new Uint8Array([3, 4]) });
+
+      const loaded = await store.load(meta.id);
+      expect(loaded).not.toBeNull();
+      expect(loaded.left.name).toBe('t.docx');
+      expect(Array.from(loaded.left.bytes)).toEqual([3, 4]);
+      expect(loaded.right).toBeUndefined();
+    });
+
+    it('removes a template', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createTemplate({ leftName: 't.docx', leftBytes: new Uint8Array([1]) });
+
+      await store.remove(meta.id);
+      expect(await store.load(meta.id)).toBeNull();
+      expect((await store.list('template')).length).toBe(0);
     });
   });
 });

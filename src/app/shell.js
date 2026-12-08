@@ -37,6 +37,20 @@ export function createShell(ctx, handlers) {
       on: { click: () => handlers.onExportRev(side) },
     }),
   }));
+  const exportTextButtons = ['left', 'right'].map((side) => ({
+    side,
+    button: h('button', {
+      class: 'primary',
+      on: { click: () => handlers.onExportText(side) },
+    }),
+  }));
+  const exportPdfButtons = ['left', 'right'].map((side) => ({
+    side,
+    button: h('button', {
+      class: 'primary',
+      on: { click: () => handlers.onExportPdf(side) },
+    }),
+  }));
 
   const langButtons = LANGS.map((code) => ({
     code,
@@ -60,6 +74,8 @@ export function createShell(ctx, handlers) {
         children: [
           ...exportButtons.map((entry) => entry.button),
           ...exportRevButtons.map((entry) => entry.button),
+          ...exportTextButtons.map((entry) => entry.button),
+          ...exportPdfButtons.map((entry) => entry.button),
           langGroup,
         ],
       }),
@@ -250,6 +266,22 @@ export function createShell(ctx, handlers) {
       setText(
         entry.button,
         t(entry.side === 'left' ? 'file.exportLeftRev' : 'file.exportRightRev'),
+      );
+      setDisabled(entry.button, current.busy || !editor);
+    }
+    for (const entry of exportTextButtons) {
+      const editor = entry.side === 'left' ? current.leftEditor : current.rightEditor;
+      setText(
+        entry.button,
+        t(entry.side === 'left' ? 'file.exportLeftText' : 'file.exportRightText'),
+      );
+      setDisabled(entry.button, current.busy || !editor);
+    }
+    for (const entry of exportPdfButtons) {
+      const editor = entry.side === 'left' ? current.leftEditor : current.rightEditor;
+      setText(
+        entry.button,
+        t(entry.side === 'left' ? 'file.exportLeftPdf' : 'file.exportRightPdf'),
       );
       setDisabled(entry.button, current.busy || !editor);
     }

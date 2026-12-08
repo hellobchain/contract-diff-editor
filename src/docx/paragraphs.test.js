@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { writeZip } from '@docx-editor.dev/core/store';
 import { readParagraphFormats } from './format.js';
 import { readParagraphs } from './paragraphs.js';
 
@@ -57,5 +58,45 @@ describe('readParagraphs', () => {
     expect(texts).toContain('双方应友好协商解决争议，必要时提交仲裁。');
     expect(texts.join('\n')).not.toContain('30日内');
     expect(texts.join('\n')).not.toContain('五年');
+  });
+
+  it('reads text boxes, footnotes and endnotes as stories', () => {
+    const enc = new TextEncoder();
+    const documentXml =
+      '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:p><w:r><w:t>正文</w:t></w:r></w:p><w:p><w:r><w:pict><w:txbxContent><w:p><w:r><w:t>文本框内容</w:t></w:r></w:p></w:txbxContent></w:pict></w:r></w:p></w:body></w:document>';
+    const footnotesXml =
+      '<?xml version="1.0"?><w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>脚注文本</w:t></w:r></w:p></w:footnote></w:footnotes>';
+    const endnotesXml =
+      '<?xml version="1.0"?><w:endnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:endnote w:id="1"><w:p><w:r><w:t>尾注文本</w:t></w:r></w:p></w:endnote></w:endnotes>';
+    const contentTypes =
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+    const rootRels =
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+    const docRels =
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+    const bytes = writeZip(
+      new Map([
+        ['[Content_Types].xml', enc.encode(contentTypes)],
+        ['_rels/.rels', enc.encode(rootRels)],
+        ['word/document.xml', enc.encode(documentXml)],
+        ['word/footnotes.xml', enc.encode(footnotesXml)],
+        ['word/endnotes.xml', enc.encode(endnotesXml)],
+        ['word/_rels/document.xml.rels', enc.encode(docRels)],
+      ]),
+    );
+
+    const result = readParagraphs(bytes);
+    expect(result.ok).toBe(true);
+    const texts = result.paragraphs.map((para) => para.text);
+    expect(texts).toContain('正文');
+    expect(texts).toContain('文本框内容');
+    expect(texts).toContain('脚注文本');
+    expect(texts).toContain('尾注文本');
+    expect(result.paragraphs.some((para) => para.blockId.startsWith('/word/footnotes.xml#'))).toBe(
+      true,
+    );
+    expect(result.paragraphs.some((para) => para.blockId.startsWith('/word/endnotes.xml#'))).toBe(
+      true,
+    );
   });
 });

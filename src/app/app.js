@@ -96,6 +96,7 @@ export function mountApp(root, options = {}) {
     hooks,
     subscribe: store.subscribe,
     notify: store.notify,
+    emit,
     apiConfig,
     capabilities,
   };
@@ -115,6 +116,12 @@ export function mountApp(root, options = {}) {
     },
     onExportRev: (side) => {
       void actions.handleExport(side, { generateRevisions: true });
+    },
+    onExportText: (side) => {
+      void actions.handleExportText(side);
+    },
+    onExportPdf: (side) => {
+      void actions.handleExportPdf(side);
     },
     onLang: actions.onLangChange,
     onStep: actions.step,
@@ -296,6 +303,9 @@ export function mountApp(root, options = {}) {
         ctx.runtime.formatMaps.right = formats;
         ctx.state.reviewMeta.right = meta;
       }
+      // In edit mode the loaded bytes are the optimistic-lock base: the server's current
+      // content, which a later save uses as its `expect` guard.
+      if (ctx.state.mode === 'edit') ctx.state.baseBytes[side] = doc.bytes;
       ctx.state.diff = null;
       ctx.state.activeId = null;
       ctx.state.cardOpen = false;
@@ -392,6 +402,10 @@ export function mountApp(root, options = {}) {
   return {
     getDiffState,
     locateByBlockId,
+    /** Resolves an optimistic-lock conflict: 'keep' | 'adopt' | 'baseline' (see actions). */
+    resolveConflict(side, action, latestBytes) {
+      return actions.resolveConflict(side, action, latestBytes);
+    },
     on: emit.on,
     off: emit.off,
     /** Resolved record/doc/diff data-service clients for this instance (respects `options.api`). */

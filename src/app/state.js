@@ -17,6 +17,10 @@ export function createStore(lang, options = {}) {
     leftBytes: null,
     rightBytes: null,
     originalBytes: { left: null, right: null },
+    /** Per-side base the editor loaded + last-known-free from the server: the optimistic-lock
+     * `expect` sent on save. Only maintained in edit mode, where the same document is shared
+     * across sessions. */
+    baseBytes: { left: null, right: null },
     leftName: null,
     rightName: null,
     leftEditor: null,

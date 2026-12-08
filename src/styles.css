@@ -2343,6 +2343,129 @@
   font-size: 13px;
 }
 
+.template-dialog .home-doc-row__action {
+  margin-top: 0;
+}
+
+.template-group__title {
+  padding: 10px 14px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.outline-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 13px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outline-row:last-child {
+  border-bottom: 0;
+}
+
+.outline-row:hover {
+  background: var(--accent-soft);
+}
+
+.conflict-dialog .version-dialog__body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+}
+
+.conflict-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.conflict-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+.conflict-kind {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.conflict-kind--added {
+  background: #e6f6ec;
+  color: #1a7f37;
+}
+
+.conflict-kind--deleted {
+  background: #fdeeed;
+  color: #b3261e;
+}
+
+.conflict-kind--modified {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.conflict-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.conflict-actions .home-doc-row__action {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 12px;
+}
+
+.conflict-adopt {
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+  color: #fff !important;
+}
+
+.conflict-adopt:hover {
+  background: var(--accent-strong) !important;
+  border-color: var(--accent-strong) !important;
+}
+
+.conflict-keep:hover {
+  border-color: #e0a9a3;
+  color: #b3261e;
+  background: #fdf0ee;
+}
+
 @media (max-width: 640px) {
   .home-doc-row {
     flex-wrap: wrap;

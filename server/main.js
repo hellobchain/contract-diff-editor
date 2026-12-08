@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { ConvertError, convertDocToDocx } from './convert.js';
+import { ConvertError, convertDocToDocx, convertDocToPdf } from './convert.js';
 import { parseRules, runDiffJob, runTemplateMatchJob } from './diff.js';
 import { MultipartError, parseMultipart } from './multipart.js';
 import { RecordStore } from './records.js';
@@ -248,6 +248,35 @@ async function handleConvert(req, res) {
   res.end(converted);
 }
 
+async function handleExportPdf(req, res) {
+  if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /api/export-pdf');
+
+  const contentType = req.headers['content-type'] ?? '';
+  if (!/multipart\/form-data/i.test(contentType)) {
+    throw new HttpError(415, '仅支持 multipart/form-data');
+  }
+  const body = await readBody(req, MAX_UPLOAD_BYTES);
+  let parts;
+  try {
+    parts = parseMultipart(body, contentType);
+  } catch (error) {
+    if (error instanceof MultipartError) throw new HttpError(400, error.message);
+    throw error;
+  }
+  const file = parts.find((part) => part.name === 'file');
+  if (!file?.fileName) throw new HttpError(400, '缺少 file 文件');
+
+  const pdf = await convertDocToPdf(file.data, file.fileName);
+  const name = file.fileName.replace(/\.docx$/i, '.pdf');
+  res.writeHead(200, {
+    'Content-Type': 'application/pdf',
+    'Content-Length': pdf.byteLength,
+    'X-Doc-Name': encodeURIComponent(name),
+    'Cache-Control': 'no-store',
+  });
+  res.end(pdf);
+}
+
 async function handleRecords(req, res, segments) {
   const [recordId] = segments;
 
@@ -323,9 +352,11 @@ async function handleRecords(req, res, segments) {
     assertDocx(file.data, 'file');
     const nameField = parts.find((part) => part.name === 'name');
     const originalField = parts.find((part) => part.name === 'original');
+    const expectField = parts.find((part) => part.name === 'expect');
     const name = nameField ? nameField.data.toString('utf8') : file.fileName;
     const originalBytes =
       originalField && originalField.data.length > 0 ? originalField.data : null;
+    const expectBytes = expectField && expectField.data.length > 0 ? expectField.data : undefined;
     const similarityField = parts.find((part) => part.name === 'similarity');
     const statsField = parts.find((part) => part.name === 'stats');
     let similarity;
@@ -346,10 +377,18 @@ async function handleRecords(req, res, segments) {
       name,
       bytes: file.data,
       originalBytes,
+      expectBytes,
       similarity,
       stats,
     });
     if (!updated) throw new HttpError(404, '记录不存在');
+    if (updated.conflict) {
+      sendJson(res, 409, {
+        conflict: true,
+        latestBytes: Buffer.from(updated.latestBytes).toString('base64'),
+      });
+      return;
+    }
     sendJson(res, 200, { recordId, side, name });
     return;
   }
@@ -387,42 +426,66 @@ async function handleRecords(req, res, segments) {
 async function handleDocuments(req, res, segments) {
   const [docId] = segments;
 
-  // Template pool: list sample .docx files, or create a document from one named sample.
+  // Template library: list metadata, upload a template, create a document from one, delete.
   if (docId === 'templates') {
-    if (req.method === 'GET') {
-      let names;
-      try {
-        names = await readdir(SAMPLES_DIR);
-      } catch {
-        names = [];
+    const templateId = segments[1];
+    if (!templateId) {
+      if (req.method === 'GET') {
+        sendJson(res, 200, await records.list('template'));
+        return;
       }
-      sendJson(res, 200, names.filter((name) => name.toLowerCase().endsWith('.docx')).sort());
-      return;
+      if (req.method === 'POST') {
+        const contentType = req.headers['content-type'] ?? '';
+        if (!/multipart\/form-data/i.test(contentType)) {
+          throw new HttpError(415, '仅支持 multipart/form-data');
+        }
+        const body = await readBody(req, MAX_UPLOAD_BYTES);
+        let parts;
+        try {
+          parts = parseMultipart(body, contentType);
+        } catch (error) {
+          if (error instanceof MultipartError) throw new HttpError(400, error.message);
+          throw error;
+        }
+        const file = parts.find((part) => part.name === 'file');
+        if (!file?.fileName) throw new HttpError(400, '缺少 file 文件');
+        assertDocx(file.data, 'file');
+        const categoryField = parts.find((part) => part.name === 'category');
+        const descriptionField = parts.find((part) => part.name === 'description');
+        const meta = await records.createTemplate({
+          leftName: file.fileName,
+          leftBytes: file.data,
+          category: categoryField ? categoryField.data.toString('utf8') : undefined,
+          description: descriptionField ? descriptionField.data.toString('utf8') : undefined,
+        });
+        sendJson(res, 201, meta);
+        return;
+      }
+      throw new HttpError(405, '仅支持 GET 或 POST');
     }
-    if (req.method === 'POST') {
-      const contentType = req.headers['content-type'] ?? '';
-      if (!/json/i.test(contentType)) throw new HttpError(415, '仅支持 application/json');
-      const raw = await readBody(req, MAX_UPLOAD_BYTES);
-      let body;
-      try {
-        body = JSON.parse(raw.toString('utf8'));
-      } catch {
-        throw new HttpError(400, '请求体不是合法 JSON');
-      }
-      const name = typeof body.name === 'string' ? body.name : '';
-      const template = path.basename(name);
-      if (!template.endsWith('.docx')) throw new HttpError(400, '模板名必须以 .docx 结尾');
-      let bytes;
-      try {
-        bytes = await readFile(path.join(SAMPLES_DIR, template));
-      } catch {
-        throw new HttpError(404, '模板不存在');
-      }
-      const meta = await records.createDocument({ leftName: template, leftBytes: bytes });
+
+    if (!records.isRecordId(templateId)) throw new HttpError(404, '模板不存在');
+
+    // POST /documents/templates/{id}/use: create a standalone document from the template.
+    if (segments[2] === 'use') {
+      if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /documents/templates/{id}/use');
+      const loaded = await records.load(templateId);
+      if (!loaded?.left) throw new HttpError(404, '模板不存在');
+      const meta = await records.createDocument({
+        leftName: loaded.left.name,
+        leftBytes: loaded.left.bytes,
+      });
       sendJson(res, 201, meta);
       return;
     }
-    throw new HttpError(405, '仅支持 GET 或 POST');
+
+    if (req.method === 'DELETE') {
+      await records.remove(templateId);
+      res.writeHead(204).end();
+      return;
+    }
+
+    throw new HttpError(405, '仅支持 POST /use 或 DELETE');
   }
 
   if (!docId) {
@@ -595,6 +658,10 @@ async function handleApi(req, res, segments) {
     await handleConvert(req, res);
     return;
   }
+  if (resource === 'export-pdf') {
+    await handleExportPdf(req, res);
+    return;
+  }
   if (resource === 'template-match') {
     await handleTemplateMatch(req, res);
     return;
@@ -690,6 +757,21 @@ const server = createServer((req, res) => {
 await store.init();
 await records.init();
 const recovered = await store.recoverInterrupted();
+
+// Seed the template library from the bundled samples on first boot.
+try {
+  const existing = await records.list('template');
+  if (existing.length === 0) {
+    const names = (await readdir(SAMPLES_DIR)).filter((name) => name.toLowerCase().endsWith('.docx'));
+    for (const name of names.sort()) {
+      const bytes = await readFile(path.join(SAMPLES_DIR, name));
+      await records.createTemplate({ leftName: name, leftBytes: bytes, category: '示例' });
+    }
+    if (names.length > 0) console.log(`[server] 已导入 ${names.length} 个示例模板`);
+  }
+} catch (error) {
+  console.warn('[server] 模板种子导入失败：', error.message);
+}
 
 server.listen(PORT, HOST, () => {
   console.log(`[server] 监听 http://${HOST}:${PORT}`);

@@ -408,8 +408,13 @@ export function createActions(ctx, sync) {
   const saveSide = (side, doc) => {
     if (!state.recordId) return Promise.resolve();
     // A host `options.onSaveSide` replaces the default record-store write-back; otherwise we
-    // persist to the record via the record client (the historical behavior).
-    const persist = hooks.saveSide ?? ((id, s, d, meta) => recordApi.save(id, s, d, meta));
+    // persist to the record via the record client (the historical behavior). In edit mode the
+    // optimistic-lock base (`baseBytes[side]`) is supplied as the `expect` guard so concurrent
+    // edits to the same document surface a conflict instead of being silently overwritten.
+    const expect = state.mode === 'edit' ? state.baseBytes[side] : undefined;
+    const persist =
+      hooks.saveSide ??
+      ((id, s, d, meta) => recordApi.save(id, s, d, meta, expect));
     return persist(state.recordId, side, doc, {
       similarity: state.similarity,
       stats: state.diff?.stats,
@@ -430,6 +435,9 @@ export function createActions(ctx, sync) {
     if (side === 'left') state.leftBytes = bytes;
     else state.rightBytes = bytes;
     await saveSide(side, { name, bytes, originalBytes: state.originalBytes[side] ?? bytes });
+    // A successful save leaves the server equal to what we just wrote, so it becomes the new
+    // optimistic-lock base for the next save.
+    if (state.mode === 'edit') state.baseBytes[side] = bytes;
     // Clear dirty only after the store write-back has succeeded, so a failed save leaves the
     // manual-save button enabled and lets the user retry.
     state.dirty[side] = false;
@@ -441,17 +449,122 @@ export function createActions(ctx, sync) {
     state.busy = true;
     notify();
     try {
-      await persistSide(side);
-      state.statusMessage = msg('msg.saved', {
-        side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
-      });
+      const saved = await persistSide(side);
+      if (saved) {
+        state.statusMessage = msg('msg.saved', {
+          side: msg(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+        });
+      }
     } catch (error) {
-      state.statusMessage = msg('msg.saveFailed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      if (error && error.isConflict) {
+        // The server has a newer copy of this document than the base we loaded and edited.
+        // Surface a conflict so the user can reconcile "my edits" against "the server copy".
+        void handleConflict(side, error.latestBytes);
+      } else {
+        state.statusMessage = msg('msg.saveFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     } finally {
       state.busy = false;
       notify();
+    }
+  };
+
+  /** Current editor bytes for a side; null when no editor / name is available. */
+  const currentBytes = async (side) => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    const name = side === 'left' ? state.leftName : state.rightName;
+    if (!editor || !name) return null;
+    return { bytes: await editor.save(), name };
+  };
+
+  /**
+   * Reconciles an optimistic-lock conflict. `latestBytes` is the server's current copy; we
+   * diff "my current edits" against it with the built-in engine and emit a `conflict` event
+   * carrying a compact summary so the host can render a resolution dialog.
+   */
+  const handleConflict = async (side, latestBytes) => {
+    const mine = await currentBytes(side);
+    if (!mine?.bytes) return;
+    let summary;
+    try {
+      const [mineParas, theirParas] = await Promise.all([
+        import('../docx/paragraphs').then(({ readParagraphs }) => readParagraphs(mine.bytes)),
+        import('../docx/paragraphs').then(({ readParagraphs }) => readParagraphs(latestBytes)),
+      ]);
+      const leftParas = toParaInfos(
+        (mineParas.paragraphs ?? []).filter((p) => isComparableBlockId(p.blockId, false)),
+      );
+      const rightParas = toParaInfos(
+        (theirParas.paragraphs ?? []).filter((p) => isComparableBlockId(p.blockId, false)),
+      );
+      const diff = computeScopedDiff(leftParas, rightParas, state.rules, undefined, false);
+      summary = {
+        stats: diff.stats,
+        chunks: diff.chunks.map((chunk) => ({
+          kind: chunk.kind,
+          left: chunk.left?.text ?? null,
+          right: chunk.right?.text ?? null,
+        })),
+      };
+    } catch {
+      summary = null;
+    }
+    ctx.emit?.emit('conflict', {
+      side,
+      mine,
+      latestBytes,
+      summary,
+    });
+  };
+
+  /** Result of an optimistic-lock conflict resolution; consumed by the host dialog. */
+  const resolveConflict = async (side, action, latestBytes) => {
+    if (action === 'adopt') {
+      // Discard local edits and take the server copy as the current document.
+      const name = side === 'left' ? state.leftName : state.rightName;
+      if (!name) return;
+      state.busy = true;
+      notify();
+      try {
+        await hooks.loadDocument(side, latestBytes);
+        if (side === 'left') state.leftBytes = latestBytes;
+        else state.rightBytes = latestBytes;
+        state.baseBytes[side] = latestBytes;
+        state.originalBytes[side] = latestBytes;
+        const bytes = latestBytes;
+        await saveSide(side, {
+          name,
+          bytes,
+          originalBytes: state.originalBytes[side] ?? bytes,
+        });
+        state.dirty[side] = false;
+        state.statusMessage = msg('msg.conflictAdopted');
+      } catch (error) {
+        state.statusMessage = msg('msg.saveFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        state.busy = false;
+        notify();
+      }
+      return;
+    }
+    if (action === 'baseline') {
+      // Keep local edits, but record the server copy as the new base so the next save
+      // compares against it (and any subsequent conflict is still surfaced).
+      state.baseBytes[side] = latestBytes;
+      state.statusMessage = msg('msg.conflictBaseline');
+      notify();
+      return;
+    }
+    if (action === 'keep') {
+      // Force-overwrite the server with local edits by clearing the optimistic-lock base.
+      state.baseBytes[side] = null;
+      state.statusMessage = msg('msg.conflictKeep');
+      notify();
+      return;
     }
   };
 
@@ -594,7 +707,12 @@ export function createActions(ctx, sync) {
     if (runtime.autosaveTimers[side]) window.clearTimeout(runtime.autosaveTimers[side]);
     runtime.autosaveTimers[side] = window.setTimeout(() => {
       runtime.autosaveTimers[side] = 0;
-      void persistSide(side).catch(() => {
+      void persistSide(side).catch((error) => {
+        if (state.mode === 'edit' && error && error.isConflict) {
+          // A concurrent edit landed while we were typing; ask the user to reconcile instead of
+          // silently dropping their changes.
+          void handleConflict(side, error.latestBytes);
+        }
         // Best-effort; the dirty flag stays set so a manual save can retry.
       });
     }, AUTOSAVE_DELAY);
@@ -789,6 +907,76 @@ export function createActions(ctx, sync) {
         text: t('msg.exported', {
           side: t(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
           notes: notes.join(t('note.sep')),
+        }),
+      };
+    } catch (error) {
+      state.statusMessage = msg('msg.exportFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      state.busy = false;
+      notify();
+    }
+  };
+
+  const handleExportText = async (side) => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    const name = side === 'left' ? state.leftName : state.rightName;
+    if (!editor) {
+      state.statusMessage = msg(side === 'left' ? 'msg.needLeft' : 'msg.needRight');
+      notify();
+      return;
+    }
+    state.busy = true;
+    notify();
+    try {
+      const saved = await editor.save();
+      const { extractText } = await import('../docx/text');
+      const text = extractText(saved);
+      download(
+        new Blob([text], { type: 'text/plain;charset=utf-8' }),
+        name
+          ? `${name.replace(/\.docx$/i, '')}.txt`
+          : `${t('export.defaultName')}.txt`,
+      );
+      state.statusMessage = {
+        text: t('msg.exportedText', {
+          side: t(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
+        }),
+      };
+    } catch (error) {
+      state.statusMessage = msg('msg.exportFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      state.busy = false;
+      notify();
+    }
+  };
+
+  const handleExportPdf = async (side) => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    const name = side === 'left' ? state.leftName : state.rightName;
+    if (!editor) {
+      state.statusMessage = msg(side === 'left' ? 'msg.needLeft' : 'msg.needRight');
+      notify();
+      return;
+    }
+    state.busy = true;
+    notify();
+    try {
+      const saved = await editor.save();
+      const file = new File([saved], name || `${t('export.defaultName')}.docx`);
+      const pdf = await docApi.exportPdf(file);
+      download(
+        new Blob([pdf], { type: 'application/pdf' }),
+        name
+          ? `${name.replace(/\.docx$/i, '')}.pdf`
+          : `${t('export.defaultName')}.pdf`,
+      );
+      state.statusMessage = {
+        text: t('msg.exportedPdf', {
+          side: t(side === 'left' ? 'msg.side.left' : 'msg.side.right'),
         }),
       };
     } catch (error) {
@@ -1142,6 +1330,8 @@ export function createActions(ctx, sync) {
     openFile,
     newDocument,
     handleExport,
+    handleExportText,
+    handleExportPdf,
     handleExportReport,
     onRuleChange,
     onCompanyInput,
@@ -1151,6 +1341,7 @@ export function createActions(ctx, sync) {
     toggleSyncScroll,
     toggleAutosave,
     handleSave,
+    resolveConflict,
     markDirty,
     scheduleAutosave,
     stepReview,

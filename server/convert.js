@@ -103,3 +103,54 @@ export async function convertDocToDocx(input, fileName) {
     rmSync(tmpDir, { recursive: true, force: true });
   }
 }
+
+function isPdf(data) {
+  return data.length >= 4 && data[0] === 0x25 && data[1] === 0x50 && data[2] === 0x44 && data[3] === 0x46;
+}
+
+/**
+ * Converts a `.docx` document to PDF using LibreOffice headless. Mirrors `convertDocToDocx`
+ * (temp dir + `--convert-to pdf`), validating the output starts with the `%PDF` magic bytes.
+ * Throws `ConvertError` when LibreOffice is unavailable or the conversion fails.
+ */
+export async function convertDocToPdf(input, fileName) {
+  const binary = await resolveSoffice();
+  if (!binary) {
+    throw new ConvertError(503, '服务端未安装 LibreOffice，无法导出 PDF');
+  }
+
+  const tmpDir = mkdtempSync(path.join(tmpdir(), 'cd-pdf-'));
+  const base = path.basename(fileName, path.extname(fileName)) || 'document';
+  const inputPath = path.join(tmpDir, `${base}.docx`);
+  const outputPath = path.join(tmpDir, `${base}.pdf`);
+  try {
+    writeFileSync(inputPath, input);
+    await execFileAsync(
+      binary,
+      [
+        '--headless',
+        '--norestore',
+        `-env:UserInstallation=file://${tmpDir.replace(/\\/g, '/')}/lo-profile`,
+        '--convert-to',
+        'pdf',
+        '--outdir',
+        tmpDir,
+        inputPath,
+      ],
+      { timeout: 30_000 },
+    );
+    const output = readFileSync(outputPath);
+    if (!isPdf(output)) {
+      throw new ConvertError(422, 'PDF 导出失败：产物不是有效的 PDF');
+    }
+    return output;
+  } catch (error) {
+    if (error instanceof ConvertError) throw error;
+    throw new ConvertError(
+      422,
+      `PDF 导出失败：${error instanceof Error ? error.message : String(error)}`,
+    );
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}

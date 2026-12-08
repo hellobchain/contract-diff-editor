@@ -434,6 +434,37 @@ try {
   });
   check('回退不存在的版本返回 404', badRestore.status === 404, String(badRestore.status));
 
+  // Optimistic lock: saving with a matching `expect` succeeds; a stale `expect` answers 409
+  // with the server's current bytes instead of overwriting.
+  const saveFormGood = new FormData();
+  saveFormGood.append('file', filePart(SAMPLE('complex-new.docx')), 'g.docx');
+  saveFormGood.append('name', 'g.docx');
+  saveFormGood.append('expect', filePart(SAMPLE('complex-old.docx')), 'expect.docx');
+  const lockGood = await fetch(`${BASE}/api/records/${verMeta?.id}/sides/left`, {
+    method: 'POST',
+    body: saveFormGood,
+  });
+  check('expect 匹配时正常保存', lockGood.status === 200, String(lockGood.status));
+
+  // Now the record holds complex-new; saving with the old base as `expect` must conflict.
+  const saveFormStale = new FormData();
+  saveFormStale.append('file', filePart(SAMPLE('complex-new.docx')), 's.docx');
+  saveFormStale.append('name', 's.docx');
+  saveFormStale.append('expect', filePart(SAMPLE('complex-old.docx')), 'expect.docx');
+  const lockConflict = await fetch(`${BASE}/api/records/${verMeta?.id}/sides/left`, {
+    method: 'POST',
+    body: saveFormStale,
+  });
+  const lockBody = lockConflict.status === 409 ? await lockConflict.json() : null;
+  check(
+    'expect 过期时返回 409 及服务端最新字节',
+    lockConflict.status === 409 &&
+      lockBody?.conflict === true &&
+      typeof lockBody.latestBytes === 'string' &&
+      Buffer.from(lockBody.latestBytes, 'base64').equals(readFileSync(SAMPLE('complex-new.docx'))),
+    `${lockConflict.status} ${lockBody?.conflict}`,
+  );
+
   await fetch(`${BASE}/api/documents/${verMeta?.id}`, { method: 'DELETE' });
   await fetch(`${BASE}/api/records/${diffMeta?.id}`, { method: 'DELETE' });
 

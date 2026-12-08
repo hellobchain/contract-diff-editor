@@ -25,13 +25,22 @@ const BLOCK_CONTAINERS = new Set([
   'contentControlContent',
   'revisionInsert',
   'revisionMoveTo',
+  // Text boxes (w:txbxContent) hold paragraphs inline in the body; footnotes/endnotes are
+  // separate story parts whose root is `footnotes`/`endnotes` containing `note` nodes.
+  'txbxContent',
+  'footnotes',
+  'endnotes',
+  'note',
 ]);
 
-const STORY_PART = /^\/word\/(header\d+|footer\d+)\.xml$/;
+const STORY_PART = /^\/word\/(header\d+|footer\d+|footnotes|endnotes)\.xml$/;
 
-/** Headers before footers, so the story parts read in the same order document. */
+/** Headers before footers, then footnotes then endnotes, so stories read in document order. */
 function storyOrder(partName) {
-  return partName.includes('/header') ? 0 : 1;
+  if (partName.includes('/header')) return 0;
+  if (partName.includes('/footer')) return 1;
+  if (partName.includes('/footnotes')) return 2;
+  return 3;
 }
 
 function isElement(node) {
@@ -82,12 +91,45 @@ function walkPart(root, partName, out) {
         const parts = [];
         readRuns(item, parts);
         out.push({ blockId: `${partName}#0.${childPath}`, text: parts.join('') });
+        // Text boxes (w:txbxContent) nest paragraphs inside a run's pict; emit those inner
+        // paragraphs as separate blocks so their text participates in the diff.
+        walkTextBoxes(item, `${partName}#0.${childPath}`, out);
       } else if (BLOCK_CONTAINERS.has(item.kind)) {
         walk(item, childPath);
       }
     }
   };
   walk(root, '');
+}
+
+/** Emits paragraphs nested inside `w:txbxContent` text boxes as distinct blocks. */
+function walkTextBoxes(node, parentBlockId, out) {
+  let boxIndex = 0;
+  const visit = (current) => {
+    for (const item of current.children) {
+      if (!isElement(item)) continue;
+      // The core parses `w:txbxContent` as a `generic` node carrying its localName.
+      if (item.localName === 'txbxContent') {
+        let paraIndex = 0;
+        for (const child of item.children) {
+          if (!isElement(child)) continue;
+          if (child.kind === 'paragraph') {
+            const parts = [];
+            readRuns(child, parts);
+            out.push({
+              blockId: `${parentBlockId}.txbx${boxIndex}.${paraIndex}`,
+              text: parts.join(''),
+            });
+            paraIndex += 1;
+          }
+        }
+        boxIndex += 1;
+      } else {
+        visit(item);
+      }
+    }
+  };
+  visit(node);
 }
 
 /**

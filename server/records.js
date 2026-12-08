@@ -66,7 +66,8 @@ export class RecordStore {
 
   /**
    * Stores one entry. A `type:'compare'` entry (default) owns left + right sides; a
-   * `type:'doc'` entry owns only the left side (rightBytes may be omitted and is skipped).
+   * `type:'doc'` or `type:'template'` entry owns only the left side (rightBytes may be
+   * omitted and is skipped).
    */
   async create(input) {
     await this.init();
@@ -82,12 +83,14 @@ export class RecordStore {
       createdAt,
       similarity: input.similarity,
       stats: input.stats,
+      category: input.category,
+      description: input.description,
     };
     const writes = [
       writeFile(this.fileOf(id, 'left', false), input.leftBytes),
       writeFile(this.fileOf(id, 'left', true), input.leftBytes),
     ];
-    if (meta.type !== 'doc') {
+    if (meta.type !== 'doc' && meta.type !== 'template') {
       writes.push(
         writeFile(this.fileOf(id, 'right', false), input.rightBytes),
         writeFile(this.fileOf(id, 'right', true), input.rightBytes),
@@ -104,6 +107,17 @@ export class RecordStore {
       type: 'doc',
       leftName: input.leftName,
       leftBytes: input.leftBytes,
+    });
+  }
+
+  /** Convenience for a contract-clause template: single side plus category/description. */
+  createTemplate(input) {
+    return this.create({
+      type: 'template',
+      leftName: input.leftName,
+      leftBytes: input.leftBytes,
+      category: input.category,
+      description: input.description,
     });
   }
 
@@ -134,7 +148,7 @@ export class RecordStore {
     if (!meta) return null;
     try {
       const left = await readFile(this.fileOf(id, 'left', false));
-      if (meta.type === 'doc') {
+      if (meta.type === 'doc' || meta.type === 'template') {
         return {
           left: { name: meta.leftName, bytes: left },
         };
@@ -220,10 +234,23 @@ export class RecordStore {
    * compare view persist to this record alone (never to a shared store). The `original` bytes
    * are preserved so the export baseline stays the record's original snapshot. When the left
    * side changes, the previous bytes are snapshotted as a version (non-blocking).
+   *
+   * Optimistic-lock guard: when `input.expectBytes` is provided, the write succeeds only if
+   * the record's current bytes for that side still equal `expectBytes` (the base the caller
+   * loaded and edited from). On a mismatch the write is skipped entirely and
+   * `{ conflict: true, latestBytes }` is returned so the caller can surface a merge prompt.
+   * Callers that omit `expectBytes` keep the historical overwrite behaviour (backward
+   * compatible with the compare mode).
    */
   async update(id, side, input) {
     const meta = await this.readMeta(id);
     if (!meta) return false;
+    if (input.expectBytes !== undefined) {
+      const current = await readFile(this.fileOf(id, side, false)).catch(() => null);
+      if (current && !current.equals(Buffer.from(input.expectBytes))) {
+        return { conflict: true, latestBytes: current };
+      }
+    }
     if (input.originalBytes) {
       await writeFile(this.fileOf(id, side, true), input.originalBytes);
     }

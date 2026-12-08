@@ -70,12 +70,18 @@ export function createRecordApi(options = {}) {
    * compare view persist to this record's own directory (there is no shared side store).
    * Optional `meta` carries the freshly recomputed `similarity`/`stats` so the list page stays
    * in sync with the record's edited content.
+   *
+   * Optional `expect` enables the optimistic-lock guard: the write succeeds only if the
+   * record's current bytes still match `expect`. On a mismatch the server answers 409 and this
+   * throws an Error whose `latestBytes` field carries the server's current bytes, so callers
+   * can surface a conflict-merge prompt.
    */
-  const save = async (id, side, doc, meta) => {
+  const save = async (id, side, doc, meta, expect) => {
     const form = new FormData();
     form.append('file', new Blob([doc.bytes]), doc.name);
     form.append('name', doc.name);
     if (doc.originalBytes) form.append('original', new Blob([doc.originalBytes]));
+    if (expect) form.append('expect', new Blob([expect]));
     if (meta) {
       if (meta.similarity) form.append('similarity', JSON.stringify(meta.similarity));
       if (meta.stats) form.append('stats', JSON.stringify(meta.stats));
@@ -87,13 +93,23 @@ export function createRecordApi(options = {}) {
     });
     if (!response.ok) {
       let message = `HTTP ${response.status}`;
+      let latestBytes;
       try {
         const body = await response.json();
         if (body.error) message = body.error;
+        if (body.conflict && body.latestBytes) {
+          latestBytes = base64ToArrayBuffer(body.latestBytes);
+          message = 'conflict';
+        }
       } catch {
         // Keep the status fallback.
       }
-      throw new Error(message);
+      const error = new Error(message);
+      if (latestBytes) {
+        error.latestBytes = latestBytes;
+        error.isConflict = true;
+      }
+      throw error;
     }
   };
 

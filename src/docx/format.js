@@ -105,6 +105,8 @@ function readParagraphDetails(pPr) {
   const numId = numPr ? attr(child(numPr, 'numId'), 'val') : null;
   const ilvl = numPr ? attr(child(numPr, 'ilvl'), 'val') : null;
   const singleLine = line === '240' && (lineRule === null || lineRule === 'auto');
+  const outlineLvlEl = pPr ? child(pPr, 'outlineLvl') : null;
+  const outlineLvl = outlineLvlEl ? attr(outlineLvlEl, 'val') : null;
   return {
     alignment: jcValue && jcValue !== 'left' ? jcValue : null,
     indentLeft: numberAttr(ind, 'left') ?? numberAttr(ind, 'start'),
@@ -114,6 +116,7 @@ function readParagraphDetails(pPr) {
     spacingAfter: numberAttr(spacing, 'after'),
     lineSpacing: line && !singleLine ? `${line}/${lineRule ?? 'auto'}` : null,
     numbering: numId && numId !== '0' ? `${numId}/${ilvl ?? '0'}` : null,
+    outlineLvl: outlineLvl !== null ? Number(outlineLvl) : null,
   };
 }
 

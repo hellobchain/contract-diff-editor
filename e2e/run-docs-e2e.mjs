@@ -45,21 +45,21 @@ try {
   const templatesResponse = await fetch(`${APP_URL}api/documents/templates`);
   const templates = await templatesResponse.json();
   check(
-    'GET /api/documents/templates 列出样例模板',
-    Array.isArray(templates) && templates.length > 0,
+    'GET /api/documents/templates 列出模板元数据',
+    Array.isArray(templates) && templates.length > 0 && 'id' in templates[0],
     `${templates.length} templates`,
   );
 
-  const fromTemplateResponse = await fetch(`${APP_URL}api/documents/templates`, {
+  const fromTemplateResponse = await fetch(`${APP_URL}api/documents/templates/${templates[0].id}/use`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: templates[0] }),
+    body: '{}',
   });
   const templateDoc = await fromTemplateResponse.json();
   check(
-    'POST /api/documents/templates 从模板新建',
+    'POST /api/documents/templates/:id/use 从模板新建',
     fromTemplateResponse.status === 201 && Boolean(templateDoc.id) && templateDoc.type === 'doc',
-    `template=${templates[0]}`,
+    `template=${templates[0].leftName}`,
   );
 
   // Delete the CRUD-invalid doc; the template doc (valid bytes) is opened via the UI below.
