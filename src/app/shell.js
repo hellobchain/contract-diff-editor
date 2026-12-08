@@ -3,6 +3,8 @@ import { LANGS } from '../i18n.js';
 import { renderMessage } from '../i18nMessage.js';
 import { activeChunk, activeIndex, activeLabel, snippet } from './derive.js';
 import { h, replaceChildren, setClass, setDisabled, setText } from './dom.js';
+import { createFormattingPanel } from './formatting.js';
+import { createCommentsPanel } from './comments-panel.js';
 
 function ruleControl(name, handlers) {
   const text = h('span');
@@ -150,6 +152,42 @@ export function createShell(ctx, handlers) {
 
   const detailHost = h('div');
 
+  // The formatting sidebar sits between the (comparison) toolbar and the panes. In `edit` mode
+  // the comparison toolbar is hidden, so this panel becomes the primary editing chrome.
+  const formatting = createFormattingPanel(
+    {
+      onCommand: (intent) => handlers.onFormat(intent),
+      getEditor: () => {
+        const side = ctx.runtime.fmtTarget ?? 'left';
+        return side === 'left' ? ctx.state.leftEditor : ctx.state.rightEditor;
+      },
+      getDisabled: () => {
+        const side = ctx.runtime.fmtTarget ?? 'left';
+        const editor = side === 'left' ? ctx.state.leftEditor : ctx.state.rightEditor;
+        return !capabilities.editable || !editor || ctx.state.busy;
+      },
+    },
+    ctx,
+  );
+
+  // The comments sidebar mirrors the formatting panel and targets the same active pane.
+  const comments = createCommentsPanel(
+    {
+      onCommand: (intent) => handlers.onComment(intent),
+      getSide: () => ctx.runtime.fmtTarget ?? 'left',
+      getEditor: () => {
+        const side = ctx.runtime.fmtTarget ?? 'left';
+        return side === 'left' ? ctx.state.leftEditor : ctx.state.rightEditor;
+      },
+      getDisabled: () => {
+        const side = ctx.runtime.fmtTarget ?? 'left';
+        const editor = side === 'left' ? ctx.state.leftEditor : ctx.state.rightEditor;
+        return !capabilities.editable || !editor || ctx.state.busy;
+      },
+    },
+    ctx,
+  );
+
   const tabButtons = ['left', 'right'].map((side) => ({
     side,
     button: h('button', { on: { click: () => handlers.onSwitchPane(side) } }),
@@ -175,6 +213,8 @@ export function createShell(ctx, handlers) {
       header,
       toolbar,
       detailHost,
+      formatting.root,
+      comments.root,
       tabsGroup,
       panes,
       h('footer', {
@@ -184,12 +224,19 @@ export function createShell(ctx, handlers) {
     ],
   });
 
-  const shell = { root, panes, fallback, detailHost, render: () => {} };
+  const shell = { root, panes, fallback, detailHost, formatting, comments, render: () => {} };
 
   const render = (current) => {
     const t = ctx.i18n.t;
+    const editMode = current.mode === 'edit';
     document.documentElement.lang = current.lang === 'zh' ? 'zh-CN' : 'en';
     document.title = t('app.title');
+
+    // In single-document editing the whole comparison chrome is hidden: stats, diff
+    // navigation, accept/keep/recompute/report, rule controls and the mobile pane tabs.
+    toolbar.hidden = editMode;
+    detailHost.hidden = editMode;
+    tabsGroup.hidden = editMode;
 
     setText(title, t('app.title'));
     setText(subtitle, t('app.subtitle'));
@@ -347,14 +394,19 @@ export function createShell(ctx, handlers) {
     setText(fallback, t('pane.editorLoading'));
     fallback.hidden = current.editorModuleReady;
 
+    formatting.render(current);
+    comments.render(current);
+
     setText(statusMessage, renderMessage(current.statusMessage, t));
     setText(
       statusMeta,
-      t('status.paragraphs', {
-        left: current.paragraphCounts.left,
-        right: current.paragraphCounts.right,
-        state: current.syncEnabled ? t('status.syncOn') : t('status.syncOff'),
-      }),
+      editMode
+        ? t('status.paragraphsEdit', { count: current.paragraphCounts.left })
+        : t('status.paragraphs', {
+            left: current.paragraphCounts.left,
+            right: current.paragraphCounts.right,
+            state: current.syncEnabled ? t('status.syncOn') : t('status.syncOff'),
+          }),
     );
   };
 

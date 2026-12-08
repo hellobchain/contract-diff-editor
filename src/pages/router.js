@@ -3,6 +3,8 @@ export function parseHash(hash) {
   const segments = path.split('/').filter(Boolean);
   if (segments[0] === 'records') return { name: 'records' };
   if (segments[0] === 'compare' && segments[1]) return { name: 'compare', id: segments[1] };
+  if (segments[0] === 'doc' && segments[1]) return { name: 'doc', id: segments[1] };
+  if (segments[0] === 'home' || segments.length === 0) return { name: 'home' };
   return { name: 'upload' };
 }
 
@@ -12,7 +14,11 @@ export function navigate(route) {
       ? '#/records'
       : route.name === 'compare'
         ? `#/compare/${route.id}`
-        : '#/upload';
+        : route.name === 'doc'
+          ? `#/doc/${route.id}`
+          : route.name === 'home'
+            ? '#/home'
+            : '#/upload';
   if (window.location.hash === hash) {
     // Same route; force a re-render.
     window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -22,19 +28,22 @@ export function navigate(route) {
 }
 
 /**
- * Minimal hash router that swaps between the upload, records and compare views. The
- * compare view mounts the full comparison app and tears it down on navigation away.
+ * Minimal hash router that swaps between the home, upload, records, doc-edit and compare
+ * views. Both the compare and doc-edit views mount the full comparison app (in compare and
+ * edit mode respectively) and tear it down on navigation away.
  */
 export function createRouter(root) {
   // Start with a sentinel route so the first render always mounts the current page.
-  let current = { name: 'upload' };
+  let current = { name: 'home' };
   let firstRender = true;
   let app = null;
   let view = null;
 
   const render = async () => {
     const next = parseHash(window.location.hash);
-    if (!firstRender && next.name === current.name && next.name !== 'compare') return;
+    if (!firstRender && next.name === current.name && next.name !== 'compare' && next.name !== 'doc') {
+      return;
+    }
     firstRender = false;
     current = next;
 
@@ -53,12 +62,30 @@ export function createRouter(root) {
       return;
     }
 
+    if (current.name === 'doc') {
+      const { mountDoc } = await import('./doc');
+      view = document.createElement('div');
+      view.className = 'page page--doc';
+      root.replaceChildren(view);
+      app = mountDoc(view, current.id);
+      return;
+    }
+
     if (current.name === 'records') {
       const { mountRecords } = await import('./records');
       view = document.createElement('div');
       view.className = 'page page--records';
       root.replaceChildren(view);
       await mountRecords(view);
+      return;
+    }
+
+    if (current.name === 'home') {
+      const { mountHome } = await import('./home');
+      view = document.createElement('div');
+      view.className = 'page page--home';
+      root.replaceChildren(view);
+      await mountHome(view);
       return;
     }
 

@@ -1,5 +1,6 @@
 import { createDiffApi } from './diffApi.js';
 import { createDocApi } from './docApi.js';
+import { createDocumentApi } from './documentApi.js';
 import { createRecordApi } from './recordApi.js';
 
 /**
@@ -26,5 +27,6 @@ export function createApiClients(config = {}) {
     record: config.api?.record ?? createRecordApi(fromOptions),
     doc: config.api?.doc ?? createDocApi(fromOptions),
     diff: config.api?.diff ?? createDiffApi(fromOptions),
+    documents: config.api?.documents ?? createDocumentApi(fromOptions),
   };
 }

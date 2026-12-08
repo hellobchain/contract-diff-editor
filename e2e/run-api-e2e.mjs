@@ -316,61 +316,156 @@ try {
   const afterDelete = await fetch(`${BASE}/api/tasks/${pending.taskId}`);
   check('删除后查询返回 404', afterDelete.status === 404, String(afterDelete.status));
 
-  // --- document store (refresh persistence) ---
+  // --- single-document store (refresh persistence) ---
   const docForm = new FormData();
   docForm.append('file', filePart(SAMPLE('complex-old.docx')), 'complex-old.docx');
   docForm.append('name', 'complex-old.docx');
-  docForm.append('original', filePart(SAMPLE('complex-old.docx')));
-  const docSave = await fetch(`${BASE}/api/docs/left`, { method: 'POST', body: docForm });
-  check('上传文档返回 200', docSave.status === 200, String(docSave.status));
-
-  const docGet = await fetch(`${BASE}/api/docs/left`);
-  const docBytes = new Uint8Array(await docGet.arrayBuffer());
+  const docCreate = await fetch(`${BASE}/api/documents`, { method: 'POST', body: docForm });
+  const docMeta = docCreate.status === 201 ? await docCreate.json() : null;
   check(
-    '获取文档返回 DOCX 字节与文件名',
-    docGet.status === 200 &&
-      docGet.headers.get('x-doc-name') === 'complex-old.docx' &&
-      docBytes.length === statSync(SAMPLE('complex-old.docx')).size,
-    `${docGet.status} ${docGet.headers.get('x-doc-name')} ${docBytes.length}B`,
+    '创建单文档返回 201 与 type=doc',
+    docCreate.status === 201 && docMeta?.id && docMeta.type === 'doc',
+    `${docCreate.status} ${docMeta?.type}`,
   );
 
-  const docMissing = await fetch(`${BASE}/api/docs/right`);
-  check('未上传的一侧返回 404', docMissing.status === 404, String(docMissing.status));
+  const docList = await fetch(`${BASE}/api/documents`);
+  const docArray = docList.status === 200 ? await docList.json() : [];
+  check(
+    '列出单文档包含刚创建的记录',
+    docList.status === 200 && Array.isArray(docArray) && docArray.some((d) => d.id === docMeta?.id),
+    `${docList.status} ${docArray.length} docs`,
+  );
 
-  const docDelete = await fetch(`${BASE}/api/docs/left`, { method: 'DELETE' });
-  check('清除文档返回 204', docDelete.status === 204, String(docDelete.status));
-  const docAfterDelete = await fetch(`${BASE}/api/docs/left`);
-  check('清除后获取返回 404', docAfterDelete.status === 404, String(docAfterDelete.status));
+  const docGet = await fetch(`${BASE}/api/documents/${docMeta?.id}`);
+  const docJson = docGet.status === 200 ? await docGet.json() : null;
+  check(
+    '获取单文档返回 left 字节与文件名',
+    docGet.status === 200 &&
+      docJson?.left?.name === 'complex-old.docx' &&
+      Boolean(docJson.left.bytes),
+    `${docGet.status} ${docJson?.left?.name}`,
+  );
+
+  const docMissing = await fetch(`${BASE}/api/documents/${'00000000-0000-4000-8000-000000000000'}`);
+  check('不存在的文档返回 404', docMissing.status === 404, String(docMissing.status));
+
+  const docDelete = await fetch(`${BASE}/api/documents/${docMeta?.id}`, { method: 'DELETE' });
+  check('删除单文档返回 204', docDelete.status === 204, String(docDelete.status));
+  const docAfterDelete = await fetch(`${BASE}/api/documents/${docMeta?.id}`);
+  check('删除后获取返回 404', docAfterDelete.status === 404, String(docAfterDelete.status));
+
+  // --- version library (snapshot / diff / restore) ---
+  const verForm = new FormData();
+  verForm.append('file', filePart(SAMPLE('complex-old.docx')), 'ver.docx');
+  verForm.append('name', 'ver.docx');
+  const verCreate = await fetch(`${BASE}/api/documents`, { method: 'POST', body: verForm });
+  const verMeta = verCreate.status === 201 ? await verCreate.json() : null;
+
+  const verEmpty = await fetch(`${BASE}/api/documents/${verMeta?.id}/versions`);
+  const verEmptyList = verEmpty.status === 200 ? await verEmpty.json() : null;
+  check('新文档版本列表为空', verEmpty.status === 200 && Array.isArray(verEmptyList) && verEmptyList.length === 0);
+
+  // Manual snapshot of the current bytes.
+  const snapForm = new FormData();
+  snapForm.append('file', filePart(SAMPLE('complex-old.docx')), 'ver.docx');
+  snapForm.append('note', '基线');
+  const snapRes = await fetch(`${BASE}/api/documents/${verMeta?.id}/versions`, {
+    method: 'POST',
+    body: snapForm,
+  });
+  const snapList = snapRes.status === 201 ? await snapRes.json() : null;
+  check(
+    '手动保存版本返回 201 且含 1 条',
+    snapRes.status === 201 && Array.isArray(snapList) && snapList.length === 1,
+    `${snapRes.status} ${snapList?.length}`,
+  );
+
+  // Save a changed left side → auto-snapshot adds a second version. Doc saves go through the
+  // shared record-side endpoint (`/api/records/{id}/sides/left`).
+  const saveForm = new FormData();
+  saveForm.append('file', filePart(SAMPLE('complex-new.docx')), 'ver.docx');
+  saveForm.append('name', 'ver.docx');
+  const saveRes = await fetch(`${BASE}/api/records/${verMeta?.id}/sides/left`, {
+    method: 'POST',
+    body: saveForm,
+  });
+  const verList = await (await fetch(`${BASE}/api/documents/${verMeta?.id}/versions`)).json();
+  check(
+    '保存变更后自动生成版本快照',
+    saveRes.status === 200 && Array.isArray(verList) && verList.length === 2,
+    `${saveRes.status} ${verList?.length}`,
+  );
+
+  // Diff current vs the baseline snapshot → returns a compare record.
+  const baseline = verList[verList.length - 1];
+  const diffRes = await fetch(`${BASE}/api/documents/${verMeta?.id}/diff/${baseline.id}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  const diffMeta = diffRes.status === 201 ? await diffRes.json() : null;
+  check(
+    '历史差异返回 compare 记录',
+    diffRes.status === 201 && diffMeta?.id && diffMeta.type === 'compare',
+    `${diffRes.status} ${diffMeta?.type}`,
+  );
+  const diffLoad = await fetch(`${BASE}/api/records/${diffMeta?.id}`);
+  check('历史差异记录可加载', diffLoad.status === 200, String(diffLoad.status));
+
+  // Restore to the baseline snapshot → current bytes equal the baseline.
+  const restoreRes = await fetch(`${BASE}/api/documents/${verMeta?.id}/restore/${baseline.id}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  const restored = await (await fetch(`${BASE}/api/documents/${verMeta?.id}`)).json();
+  const restoredBytes = Buffer.from(restored.left.bytes, 'base64');
+  const baselineBytes = readFileSync(SAMPLE('complex-old.docx'));
+  check(
+    '一键回退后当前字节等于基线版本',
+    restoreRes.status === 200 && restoredBytes.equals(baselineBytes),
+    `${restoreRes.status} ${restoredBytes.length}B`,
+  );
+
+  const badRestore = await fetch(`${BASE}/api/documents/${verMeta?.id}/restore/zzzz`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  check('回退不存在的版本返回 404', badRestore.status === 404, String(badRestore.status));
+
+  await fetch(`${BASE}/api/documents/${verMeta?.id}`, { method: 'DELETE' });
+  await fetch(`${BASE}/api/records/${diffMeta?.id}`, { method: 'DELETE' });
 
   // --- .doc conversion endpoint ---
-  const convertGet = await fetch(`${BASE}/api/convert`);
-  check('convert 仅支持 POST', convertGet.status === 405, String(convertGet.status));
-  const convertText = await fetch(`${BASE}/api/convert`, {
+  const convertGet = await fetch(`${BASE}/api/convert-docx`);
+  check('convert-docx 仅支持 POST', convertGet.status === 405, String(convertGet.status));
+  const convertText = await fetch(`${BASE}/api/convert-docx`, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
     body: 'not multipart',
   });
-  check('convert 非 multipart 返回 415', convertText.status === 415, String(convertText.status));
+  check('convert-docx 非 multipart 返回 415', convertText.status === 415, String(convertText.status));
   const convertNoFile = new FormData();
   convertNoFile.append('name', 'x.doc');
-  const convertMissing = await fetch(`${BASE}/api/convert`, {
+  const convertMissing = await fetch(`${BASE}/api/convert-docx`, {
     method: 'POST',
     body: convertNoFile,
   });
-  check('convert 缺文件返回 400', convertMissing.status === 400, String(convertMissing.status));
+  check('convert-docx 缺文件返回 400', convertMissing.status === 400, String(convertMissing.status));
   const convertWrongExt = new FormData();
   convertWrongExt.append('file', filePart(SAMPLE('complex-old.docx')), 'a.docx');
-  const convertExt = await fetch(`${BASE}/api/convert`, { method: 'POST', body: convertWrongExt });
-  check('convert 非 .doc 返回 400', convertExt.status === 400, String(convertExt.status));
+  const convertExt = await fetch(`${BASE}/api/convert-docx`, { method: 'POST', body: convertWrongExt });
+  check('convert-docx 非 .doc 返回 400', convertExt.status === 400, String(convertExt.status));
   // The E2E server has no LibreOffice, so a real .doc upload must fail with 503.
   const convertDoc = new FormData();
   convertDoc.append('file', filePart(SAMPLE('complex-old.docx')), 'legacy.doc');
-  const convertUnavailable = await fetch(`${BASE}/api/convert`, {
+  const convertUnavailable = await fetch(`${BASE}/api/convert-docx`, {
     method: 'POST',
     body: convertDoc,
   });
   check(
-    'convert 无 LibreOffice 返回 503',
+    'convert-docx 无 LibreOffice 返回 503',
     convertUnavailable.status === 503,
     `${convertUnavailable.status} ${await convertUnavailable.text()}`,
   );

@@ -26,6 +26,9 @@ import { createScrollSync } from './sync.js';
  *     runs on manual save, autosave and accept/keep write-backs.
  *   - `diffMode`: `'local'` (default) or `'remote'`.
  *   - `recordId`: when set, restores that comparison record instead of starting empty.
+ *   - `mode`: `'compare'` (default, dual-pane diff) or `'edit'` (single-doc editing).
+ *     In `'edit'` mode only one (left) pane mounts, the diff toolbar is hidden and the
+ *     recompute step skips comparison — the single document is edited, saved and exported.
  *   - `lang` / `persistLang`.
  *   - `capabilities`: `{ editable, saving, resolve, recompute }` — the UI behaviors the host
  *     exposes. Each flag defaults to `true` (fully enabled, current behavior); pass `false`
@@ -47,6 +50,7 @@ export function mountApp(root, options = {}) {
     (typeof window !== 'undefined' ? window.__CONTRACT_DIFF_API__?.diffMode : null) ??
     'local';
   const store = createStore(i18n.getLang(), {
+    mode: options.mode ?? 'compare',
     diffMode,
     recordId: options.recordId ?? null,
   });
@@ -132,6 +136,26 @@ export function mountApp(root, options = {}) {
     onRule: actions.onRuleChange,
     onCompany: actions.onCompanyInput,
     onSwitchPane: actions.switchPane,
+    onFormat: actions.format,
+    onComment: (intent) => {
+      const side = ctx.runtime.fmtTarget ?? 'left';
+      if (typeof intent.add === 'string') {
+        return actions.addComment(side, intent.add);
+      }
+      if (intent.reply) {
+        return actions.replyComment(side, intent.reply.id, intent.reply.text);
+      }
+      if (intent.resolve !== undefined) {
+        return actions.toggleResolveComment(side, intent.resolve);
+      }
+      if (intent.delete !== undefined) {
+        return actions.deleteComment(side, intent.delete);
+      }
+      if (intent.locate !== undefined) {
+        return actions.locateComment(side, intent.locate);
+      }
+      return undefined;
+    },
   });
 
   const paneHandlers = {
@@ -157,11 +181,12 @@ export function mountApp(root, options = {}) {
   };
   const paneViews = {
     left: panes.create('left', paneHandlers),
-    right: panes.create('right', paneHandlers),
+    right: store.state.mode === 'edit' ? null : panes.create('right', paneHandlers),
   };
   ctx.runtime.paneEls.left = paneViews.left.root;
-  ctx.runtime.paneEls.right = paneViews.right.root;
-  shell.panes.append(paneViews.left.root, paneViews.right.root);
+  if (paneViews.right) ctx.runtime.paneEls.right = paneViews.right.root;
+  shell.panes.append(paneViews.left.root);
+  if (paneViews.right) shell.panes.append(paneViews.right.root);
 
   const closeCards = () => {
     ctx.state.cardOpen = false;
@@ -170,7 +195,10 @@ export function mountApp(root, options = {}) {
 
   hooks.scheduleCards = () => cards.schedule(shell.root, closeCards);
   hooks.closeCards = closeCards;
-  hooks.loadDocument = (side, bytes) => panes.loadDocument(paneViews[side], bytes);
+  hooks.loadDocument = (side, bytes) => {
+    const view = paneViews[side];
+    if (view) panes.loadDocument(view, bytes);
+  };
   hooks.onEditor = (side, editor) => {
     if (side === 'left') {
       ctx.state.leftEditor = editor;
@@ -214,7 +242,7 @@ export function mountApp(root, options = {}) {
   const unsubscribeLang = i18n.subscribeLang(() => {
     ctx.state.lang = i18n.getLang();
     panes.setLanguage(paneViews.left);
-    panes.setLanguage(paneViews.right);
+    if (paneViews.right) panes.setLanguage(paneViews.right);
     actions.recompute();
   });
 
@@ -223,7 +251,7 @@ export function mountApp(root, options = {}) {
   const unsubscribeRender = ctx.subscribe(() => {
     shell.render(ctx.state);
     panes.render(paneViews.left);
-    panes.render(paneViews.right);
+    if (paneViews.right) panes.render(paneViews.right);
     cards.render(shell.root, closeCards);
     if (debug) {
       window.__cd = {
@@ -283,21 +311,26 @@ export function mountApp(root, options = {}) {
     };
 
     if (options.recordId) {
-      const { record } = createApiClients(ctx.apiConfig);
-      const comparison = await record.load(options.recordId);
-      if (comparison) {
-        await Promise.all([
-          restoreSide('left', {
-            name: comparison.left.name,
-            bytes: comparison.left.bytes,
-            originalBytes: comparison.left.bytes,
-          }),
-          restoreSide('right', {
-            name: comparison.right.name,
-            bytes: comparison.right.bytes,
-            originalBytes: comparison.right.bytes,
-          }),
-        ]);
+      const { record, documents } = createApiClients(ctx.apiConfig);
+      // Edit mode owns a standalone single document (type:'doc'), loaded via the documents
+      // store so we never touch a missing `right` side; compare mode loads a full record.
+      const comparison =
+        ctx.state.mode === 'edit'
+          ? await documents.load(options.recordId)
+          : await record.load(options.recordId);
+      if (comparison && comparison.left) {
+        // In edit mode only the single document (left) is restored from the record.
+        const sides =
+          ctx.state.mode === 'edit' ? ['left'] : ['left', 'right'];
+        await Promise.all(
+          sides.map((side) =>
+            restoreSide(side, {
+              name: comparison[side].name,
+              bytes: comparison[side].bytes,
+              originalBytes: comparison[side].bytes,
+            }),
+          ),
+        );
         ctx.state.dirty.left = false;
         ctx.state.dirty.right = false;
         actions.recompute();
@@ -369,13 +402,15 @@ export function mountApp(root, options = {}) {
       disposed = true;
       unsubscribeLang();
       panes.destroyEditor(paneViews.left);
-      panes.destroyEditor(paneViews.right);
+      if (paneViews.right) panes.destroyEditor(paneViews.right);
       unsubscribeRender();
       actions.dispose();
       cards.dispose();
       sync.dispose();
       // Remove only the node this editor appended; never touch the host container.
       shell.root.remove();
+      shell.formatting.dispose();
+      shell.comments.dispose();
       emit.emit('destroy');
       // None of the instance's events may reach a host after teardown.
       emit.dispose();

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { ConvertError, convertDocToDocx } from './convert.js';
 import { parseRules, runDiffJob, runTemplateMatchJob } from './diff.js';
@@ -12,6 +13,7 @@ const HOST = process.env.APP_HOST ?? process.env.HOST ?? '0.0.0.0';
 const PORT = Number(process.env.APP_PORT ?? process.env.PORT ?? 8080);
 const TASKS_DIR = path.resolve(process.env.TASKS_DIR ?? path.join(ROOT, 'tasks'));
 const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? path.join(ROOT, 'docs'));
+const SAMPLES_DIR = path.resolve(process.env.SAMPLES_DIR ?? path.join(ROOT, 'samples'));
 const DIST_DIR = path.resolve(process.env.DIST_DIR ?? path.join(ROOT, 'dist'));
 const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES ?? 64 * 1024 * 1024);
 // Comma-separated list of allowed browser origins for CORS (e.g. `APP_CORS_ORIGINS=*` or
@@ -354,16 +356,232 @@ async function handleRecords(req, res, segments) {
 
   if (req.method === 'GET') {
     const loaded = await records.load(recordId);
-    if (!loaded) throw new HttpError(404, '记录不存在');
-    sendJson(res, 200, {
+    if (!loaded || !loaded.left) throw new HttpError(404, '记录不存在');
+    const body = {
       left: { name: loaded.left.name, bytes: Buffer.from(loaded.left.bytes).toString('base64') },
-      right: { name: loaded.right.name, bytes: Buffer.from(loaded.right.bytes).toString('base64') },
-    });
+    };
+    if (loaded.right) {
+      body.right = {
+        name: loaded.right.name,
+        bytes: Buffer.from(loaded.right.bytes).toString('base64'),
+      };
+    }
+    sendJson(res, 200, body);
     return;
   }
 
   if (req.method === 'DELETE') {
     await records.remove(recordId);
+    res.writeHead(204).end();
+    return;
+  }
+
+  throw new HttpError(405, '仅支持 GET 或 DELETE');
+}
+
+/**
+ * Single-document storage: a `type:'doc'` entry owns only the `left` side. Creation accepts
+ * a raw .docx upload; saving edits back reuses `POST /records/{id}/sides/left`, so we only
+ * need list / create / load / delete here.
+ */
+async function handleDocuments(req, res, segments) {
+  const [docId] = segments;
+
+  // Template pool: list sample .docx files, or create a document from one named sample.
+  if (docId === 'templates') {
+    if (req.method === 'GET') {
+      let names;
+      try {
+        names = await readdir(SAMPLES_DIR);
+      } catch {
+        names = [];
+      }
+      sendJson(res, 200, names.filter((name) => name.toLowerCase().endsWith('.docx')).sort());
+      return;
+    }
+    if (req.method === 'POST') {
+      const contentType = req.headers['content-type'] ?? '';
+      if (!/json/i.test(contentType)) throw new HttpError(415, '仅支持 application/json');
+      const raw = await readBody(req, MAX_UPLOAD_BYTES);
+      let body;
+      try {
+        body = JSON.parse(raw.toString('utf8'));
+      } catch {
+        throw new HttpError(400, '请求体不是合法 JSON');
+      }
+      const name = typeof body.name === 'string' ? body.name : '';
+      const template = path.basename(name);
+      if (!template.endsWith('.docx')) throw new HttpError(400, '模板名必须以 .docx 结尾');
+      let bytes;
+      try {
+        bytes = await readFile(path.join(SAMPLES_DIR, template));
+      } catch {
+        throw new HttpError(404, '模板不存在');
+      }
+      const meta = await records.createDocument({ leftName: template, leftBytes: bytes });
+      sendJson(res, 201, meta);
+      return;
+    }
+    throw new HttpError(405, '仅支持 GET 或 POST');
+  }
+
+  if (!docId) {
+    if (req.method === 'POST') {
+      const contentType = req.headers['content-type'] ?? '';
+      if (!/multipart\/form-data/i.test(contentType)) {
+        throw new HttpError(415, '仅支持 multipart/form-data');
+      }
+      const body = await readBody(req, MAX_UPLOAD_BYTES);
+      let parts;
+      try {
+        parts = parseMultipart(body, contentType);
+      } catch (error) {
+        if (error instanceof MultipartError) throw new HttpError(400, error.message);
+        throw error;
+      }
+      const file = parts.find((part) => part.name === 'file');
+      if (!file?.fileName) throw new HttpError(400, '缺少 file 文件');
+      assertDocx(file.data, 'file');
+      const nameField = parts.find((part) => part.name === 'name');
+      const name = nameField ? nameField.data.toString('utf8') : file.fileName;
+      const meta = await records.createDocument({
+        leftName: name,
+        leftBytes: file.data,
+      });
+      sendJson(res, 201, meta);
+      return;
+    }
+    if (req.method === 'GET') {
+      sendJson(res, 200, await records.list('doc'));
+      return;
+    }
+    throw new HttpError(405, '仅支持 POST 或 GET');
+  }
+
+  if (!records.isRecordId(docId)) throw new HttpError(404, '文档不存在');
+
+  // Version library: list / snapshot / restore / diff against a stored snapshot.
+  if (segments[1] === 'versions') {
+    if (req.method === 'GET') {
+      sendJson(res, 200, await records.listVersions(docId));
+      return;
+    }
+    if (req.method === 'POST') {
+      const contentType = req.headers['content-type'] ?? '';
+      if (!/multipart\/form-data/i.test(contentType)) {
+        throw new HttpError(415, '仅支持 multipart/form-data');
+      }
+      const body = await readBody(req, MAX_UPLOAD_BYTES);
+      let parts;
+      try {
+        parts = parseMultipart(body, contentType);
+      } catch (error) {
+        if (error instanceof MultipartError) throw new HttpError(400, error.message);
+        throw error;
+      }
+      const file = parts.find((part) => part.name === 'file');
+      if (!file?.fileName) throw new HttpError(400, '缺少 file 文件');
+      assertDocx(file.data, 'file');
+      const noteField = parts.find((part) => part.name === 'note');
+      const note = noteField ? noteField.data.toString('utf8') : undefined;
+      const versions = await records.snapshotVersion(docId, { bytes: file.data, note });
+      sendJson(res, 201, versions);
+      return;
+    }
+    throw new HttpError(405, '仅支持 GET 或 POST');
+  }
+
+  if (segments[1] === 'restore' && segments[2]) {
+    if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /documents/{id}/restore/{vid}');
+    const ok = await records.restoreVersion(docId, segments[2]);
+    if (!ok) throw new HttpError(404, '版本不存在');
+    sendJson(res, 200, { ok: true, version: segments[2] });
+    return;
+  }
+
+  if (segments[1] === 'diff' && segments[2]) {
+    if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /documents/{id}/diff/{vid}');
+    const left = await records.load(docId);
+    if (!left?.left) throw new HttpError(404, '文档不存在');
+    const versionBytes = await records.readVersion(docId, segments[2]);
+    if (!versionBytes) throw new HttpError(404, '版本不存在');
+    const result = runDiffJob({
+      taskId: 'record',
+      leftBytes: left.left.bytes,
+      rightBytes: versionBytes,
+      leftFileName: left.left.name,
+      rightFileName: `版本 ${segments[2]}.docx`,
+      rules: parseRules(undefined),
+      includeHeadersFooters: false,
+    });
+    const meta = await records.create({
+      type: 'compare',
+      leftName: left.left.name,
+      rightName: `版本 ${segments[2]}.docx`,
+      leftBytes: left.left.bytes,
+      rightBytes: versionBytes,
+      similarity: result.similarity,
+      stats: result.stats,
+    });
+    sendJson(res, 201, meta);
+    return;
+  }
+
+  // POST /documents/{id}/compare: builds a compare record that keeps the stored document as
+  // the left side and an uploaded "other" version as the right side.
+  if (segments[1] === 'compare') {
+    if (req.method !== 'POST') throw new HttpError(405, '仅支持 POST /documents/{id}/compare');
+    const contentType = req.headers['content-type'] ?? '';
+    if (!/multipart\/form-data/i.test(contentType)) {
+      throw new HttpError(415, '仅支持 multipart/form-data');
+    }
+    const body = await readBody(req, MAX_UPLOAD_BYTES);
+    let parts;
+    try {
+      parts = parseMultipart(body, contentType);
+    } catch (error) {
+      if (error instanceof MultipartError) throw new HttpError(400, error.message);
+      throw error;
+    }
+    const file = parts.find((part) => part.name === 'right');
+    if (!file?.fileName) throw new HttpError(400, '缺少 right 文件');
+    assertDocx(file.data, 'right');
+    const left = await records.load(docId);
+    if (!left?.left) throw new HttpError(404, '文档不存在');
+
+    const result = runDiffJob({
+      taskId: 'record',
+      leftBytes: left.left.bytes,
+      rightBytes: file.data,
+      leftFileName: left.left.name,
+      rightFileName: file.fileName,
+      rules: parseRules(undefined),
+      includeHeadersFooters: false,
+    });
+    const meta = await records.create({
+      type: 'compare',
+      leftName: left.left.name,
+      rightName: file.fileName,
+      leftBytes: left.left.bytes,
+      rightBytes: file.data,
+      similarity: result.similarity,
+      stats: result.stats,
+    });
+    sendJson(res, 201, meta);
+    return;
+  }
+
+  if (req.method === 'GET') {
+    const loaded = await records.load(docId);
+    if (!loaded || !loaded.left) throw new HttpError(404, '文档不存在');
+    sendJson(res, 200, {
+      left: { name: loaded.left.name, bytes: Buffer.from(loaded.left.bytes).toString('base64') },
+    });
+    return;
+  }
+
+  if (req.method === 'DELETE') {
+    await records.remove(docId);
     res.writeHead(204).end();
     return;
   }
@@ -383,6 +601,10 @@ async function handleApi(req, res, segments) {
   }
   if (resource === 'records') {
     await handleRecords(req, res, segments.slice(1));
+    return;
+  }
+  if (resource === 'documents') {
+    await handleDocuments(req, res, segments.slice(1));
     return;
   }
   if (resource !== 'tasks') throw new HttpError(404, '未知接口');

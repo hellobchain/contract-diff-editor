@@ -6,7 +6,9 @@ import { computeSimilarity } from '../diff/similarity.js';
 import { isComparableBlockId } from '../docx/body.js';
 import { buildParaIdMap } from '../docx/paraIds.js';
 import { msg } from '../i18nMessage.js';
+import { blankDocumentBytes } from '@docx-editor.dev/core';
 import { createApiClients } from './apiClients.js';
+import { buildFormatCommand } from './formatCommands.js';
 import { activeChunk, activeIndex, anchorBlockId, chunkStoryOf, snippet } from './derive.js';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -118,6 +120,19 @@ export function createActions(ctx, sync) {
   };
 
   const recompute = (announceEmpty = true) => {
+    // Single-document editing never diffs: clear any stale diff and paint highlights away,
+    // leaving the sole editor fully editable. Nothing is compared or written back.
+    if (state.mode === 'edit') {
+      state.diff = null;
+      state.similarity = null;
+      runtime.paraIdMaps.left = new Map();
+      runtime.paraIdMaps.right = new Map();
+      applyHighlights();
+      notify();
+      hooks.onDiffComputed?.();
+      return;
+    }
+
     const left = state.leftEditor;
     const right = state.rightEditor;
     if (!left || !right) {
@@ -446,6 +461,133 @@ export function createActions(ctx, sync) {
     notify();
   };
 
+  /** Lazily resolve the OOXML comment helpers (kept out of the entry chunk). */
+  const loadCommentsModule = () => import('../docx/comments');
+  let commentsModulePromise = null;
+  const commentsModule = async () =>
+    commentsModulePromise ?? (commentsModulePromise = loadCommentsModule());
+
+  /**
+   * Re-read the comment list for a side from `bytes` and reconcile the app-side resolved set
+   * (dropping ids that no longer exist). Best-effort: failures leave the previous list intact.
+   */
+  const refreshComments = async (side, bytes) => {
+    try {
+      const { listComments } = await commentsModule();
+      const next = listComments(bytes);
+      state.comments[side] = next;
+      const ids = new Set(next.map((c) => String(c.id)));
+      state.commentResolved[side] = new Set(
+        [...state.commentResolved[side]].filter((id) => ids.has(String(id))),
+      );
+    } catch {
+      // A malformed package should not tear down the UI; keep the prior list.
+    }
+  };
+
+  /** After a byte-level comment mutation: re-mount the editor, refresh state, persist. */
+  const applyCommentMutation = async (side, mutation) => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    const name = side === 'left' ? state.leftName : state.rightName;
+    if (!editor) {
+      state.statusMessage = msg(side === 'left' ? 'msg.needLeft' : 'msg.needRight');
+      notify();
+      return false;
+    }
+    state.busy = true;
+    notify();
+    try {
+      const current = await editor.save();
+      const next = await mutation(current);
+      if (!next) return false;
+      await hooks.loadDocument(side, next);
+      if (side === 'left') state.leftBytes = next;
+      else state.rightBytes = next;
+      await refreshComments(side, next);
+      const { inspectReview } = await import('../docx/review');
+      state.reviewMeta[side] = inspectReview(next);
+      if (name) await saveSide(side, { name, bytes: next, originalBytes: state.originalBytes[side] ?? next });
+      state.dirty[side] = false;
+      return true;
+    } catch (error) {
+      state.statusMessage = msg('msg.commentFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    } finally {
+      state.busy = false;
+      notify();
+    }
+  };
+
+  /** Add a comment anchored to the current selection (single paragraph). */
+  const addComment = async (side, text) => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    if (!editor) return;
+    const sel = editor.getSelectionRange?.();
+    if (!sel?.anchor?.blockId || !sel?.head?.blockId) {
+      state.statusMessage = msg('cm.needSelection');
+      notify();
+      return;
+    }
+    if (sel.anchor.blockId !== sel.head.blockId) {
+      state.statusMessage = msg('cm.needSinglePara');
+      notify();
+      return;
+    }
+    const paraId = runtime.paraIdMaps[side].get(sel.anchor.blockId);
+    const author = t('pane.author');
+    const initials = author.slice(0, 1).toUpperCase() || 'T';
+    const date = new Date().toISOString();
+    await applyCommentMutation(side, async (bytes) => {
+      const { addComment: ooxmlAdd } = await commentsModule();
+      return ooxmlAdd(bytes, {
+        paraId,
+        start: Math.min(sel.anchor.offset ?? 0, sel.head.offset ?? 0),
+        end: Math.max(sel.anchor.offset ?? 0, sel.head.offset ?? 0),
+        text,
+        author,
+        initials,
+        date,
+      });
+    });
+  };
+
+  const replyComment = (side, commentId, text) =>
+    applyCommentMutation(side, async (bytes) => {
+      const { replyComment: ooxmlReply } = await commentsModule();
+      return ooxmlReply(bytes, {
+        parentId: commentId,
+        text,
+        author: t('pane.author'),
+        initials: t('pane.author').slice(0, 1).toUpperCase() || 'T',
+        date: new Date().toISOString(),
+      });
+    });
+
+  const deleteComment = (side, commentId) =>
+    applyCommentMutation(side, async (bytes) => {
+      const { deleteComment: ooxmlDelete } = await commentsModule();
+      return ooxmlDelete(bytes, commentId);
+    });
+
+  /** Resolution is an app-side toggle (no OOXML representation). */
+  const toggleResolveComment = (side, commentId) => {
+    const resolved = state.commentResolved[side];
+    const key = String(commentId);
+    if (resolved.has(key)) resolved.delete(key);
+    else resolved.add(key);
+    notify();
+  };
+
+  /** Scroll the pane to a comment's anchor paragraph. */
+  const locateComment = (side, commentId) => {
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    const comment = state.comments[side]?.find((c) => String(c.id) === String(commentId));
+    if (!editor || !comment?.paraId) return;
+    editor.scrollToAnchor({ paraId: comment.paraId }, { block: 'start', behavior: 'smooth' });
+  };
+
   /** Debounced per-side autosave; failures are silent so typing is never interrupted. */
   const scheduleAutosave = (side) => {
     if (!state.autosaveEnabled[side]) return;
@@ -495,6 +637,31 @@ export function createActions(ctx, sync) {
   };
 
   /**
+   * Creates a fresh blank document and mounts it in the (single) editing pane. Only meaningful
+   * in `mode:'edit'`; the blank bytes come from the engine's Word template, so an untouched
+   * document loads the built-in style gallery and default Normal formatting.
+   */
+  const newDocument = async (name = '新建文档.docx') => {
+    if (state.mode !== 'edit') return;
+    try {
+      const bytes = blankDocumentBytes();
+      await loadRecordBytes('left', bytes, name);
+      ctx.state.dirty.left = false;
+      ctx.state.statusMessage = msg('msg.loaded', {
+        side: msg('msg.side.left'),
+        name,
+        note: '',
+      });
+      notify();
+    } catch (error) {
+      state.statusMessage = msg('msg.readFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      notify();
+    }
+  };
+
+  /**
    * Parses document bytes, writes them into state and mounts them into a pane. Shared by
    * the file-open flow and the compare page (which loads bytes from a stored record).
    */
@@ -510,6 +677,7 @@ export function createActions(ctx, sync) {
     const meta = inspectReview(bytes);
     const hasRevisions = meta.revisions > 0;
     const formats = hasRevisions ? null : readParagraphFormats(bytes);
+    void refreshComments(side, bytes);
     if (side === 'left') {
       state.leftBytes = bytes;
       state.originalBytes.left = bytes;
@@ -889,6 +1057,44 @@ export function createActions(ctx, sync) {
   const onPanePointerDown = (side, event) => {
     const blockId = blockIdAtPoint(side, event);
     runtime.pressedBlockId = blockId ? { side, blockId } : null;
+    runtime.fmtTarget = side;
+  };
+
+  /**
+   * Applies a formatting intent (font size/family, bold/italic/underline/strike, alignment,
+   * indent, line spacing, list, color, clear) to the active editor's selection. The intent is
+   * mapped to a surface `exec` command by `buildFormatCommand`; real execution is a browser
+   * surface behavior, so node tests cover only the command wiring, and E2E covers the effect.
+   */
+  const format = (intent) => {
+    if (!capabilities.editable) return;
+    const command = buildFormatCommand(intent);
+    if (!command) return;
+    const side = runtime.fmtTarget ?? 'left';
+    const editor = side === 'left' ? state.leftEditor : state.rightEditor;
+    if (!editor) return;
+    let result;
+    try {
+      result = editor.exec(command);
+    } catch (error) {
+      state.statusMessage = msg('msg.formatFailed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      notify();
+      return;
+    }
+    if (result && result.ok === false) {
+      state.statusMessage = msg('msg.formatFailed', {
+        error: `${result.code ?? 'error'}: ${result.reason ?? '执行失败'}`,
+      });
+      notify();
+      return;
+    }
+    // Ensure the side is marked dirty so the change is saved.
+    markDirty(side);
+    // Refresh the shell (and the formatting panel's selection mirror) so toggle buttons and
+    // pickers reflect the just-applied command at the caret.
+    notify();
   };
 
   /**
@@ -934,6 +1140,7 @@ export function createActions(ctx, sync) {
     handleAcceptAll,
     handleKeepAll,
     openFile,
+    newDocument,
     handleExport,
     handleExportReport,
     onRuleChange,
@@ -952,6 +1159,12 @@ export function createActions(ctx, sync) {
     switchPane,
     onPanePointerDown,
     onPaneClick,
+    format,
+    addComment,
+    replyComment,
+    deleteComment,
+    toggleResolveComment,
+    locateComment,
     dispose,
   };
 }

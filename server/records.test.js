@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -181,5 +181,146 @@ describe('RecordStore', () => {
     const store = new RecordStore(tempRoot());
     expect(store.isRecordId('not-a-uuid')).toBe(false);
     expect(store.isRecordId('00000000-0000-0000-0000-000000000000')).toBe(true);
+  });
+
+  describe('single documents (type: doc)', () => {
+    it('creates a doc that owns only the left side', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createDocument({
+        leftName: 'single.docx',
+        leftBytes: new Uint8Array([7, 8, 9]),
+      });
+
+      expect(meta.type).toBe('doc');
+      expect(meta.leftName).toBe('single.docx');
+      const files = readdirSync(path.join(store.root, meta.id)).sort();
+      expect(files).toEqual(['left.docx', 'left.original.docx', 'meta.json']);
+    });
+
+    it('lists docs and compares separately by type', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const doc = await store.createDocument({ leftName: 'd.docx', leftBytes: new Uint8Array([1]) });
+      const compare = await store.create(input({ leftName: 'c.docx' }));
+
+      const docs = await store.list('doc');
+      const compares = await store.list('compare');
+      expect(docs.map((r) => r.id)).toEqual([doc.id]);
+      expect(compares.map((r) => r.id)).toEqual([compare.id]);
+      // Unknown filter returns nothing.
+      expect(await store.list('nope')).toEqual([]);
+    });
+
+    it('loads a doc with only a left side', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createDocument({
+        leftName: 'd.docx',
+        leftBytes: new Uint8Array([1, 2, 3]),
+      });
+
+      const loaded = await store.load(meta.id);
+      expect(loaded).not.toBeNull();
+      expect(loaded.left.name).toBe('d.docx');
+      expect(Array.from(loaded.left.bytes)).toEqual([1, 2, 3]);
+      expect(loaded.right).toBeUndefined();
+    });
+
+    it('backs up an older record without a type as compare', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createDocument({ leftName: 'd.docx', leftBytes: new Uint8Array([1]) });
+      // Simulate a legacy meta.json that predates the `type` marker.
+      const legacyPath = path.join(store.root, meta.id, 'meta.json');
+      const legacy = JSON.parse(readFileSync(legacyPath, 'utf8'));
+      delete legacy.type;
+      writeFileSync(legacyPath, JSON.stringify(legacy));
+
+      const reRead = await store.readMeta(meta.id);
+      expect(reRead.type).toBe('compare');
+      expect((await store.list('compare')).map((r) => r.id)).toContain(meta.id);
+    });
+  });
+
+  describe('versions', () => {
+    it('snapshots bytes and lists them newest-first', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createDocument({ leftName: 'd.docx', leftBytes: new Uint8Array([1]) });
+
+      await store.snapshotVersion(meta.id, { bytes: new Uint8Array([9, 9]) });
+      await store.snapshotVersion(meta.id, { bytes: new Uint8Array([8, 8]), note: '手动' });
+
+      const versions = await store.listVersions(meta.id);
+      expect(versions.length).toBe(2);
+      expect(versions[0].note).toBe('手动');
+      expect(versions[0].createdAt).toBeTruthy();
+      // Newest first.
+      expect(versions[0].createdAt >= versions[1].createdAt).toBe(true);
+    });
+
+    it('reads a snapshot back and rejects invalid/missing ids', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createDocument({ leftName: 'd.docx', leftBytes: new Uint8Array([1]) });
+      await store.snapshotVersion(meta.id, { bytes: new Uint8Array([5, 6, 7]) });
+      const versions = await store.listVersions(meta.id);
+
+      const bytes = await store.readVersion(meta.id, versions[0].id);
+      expect(Array.from(bytes)).toEqual([5, 6, 7]);
+      expect(await store.readVersion(meta.id, 'not-a-version!')).toBeNull();
+      expect(await store.readVersion(meta.id, 'zzzz')).toBeNull();
+    });
+
+    it('auto-snapshots the previous left bytes on update', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createDocument({ leftName: 'd.docx', leftBytes: new Uint8Array([1]) });
+
+      await store.update(meta.id, 'left', { bytes: new Uint8Array([2]) });
+      await store.update(meta.id, 'left', { bytes: new Uint8Array([3]) });
+
+      const versions = await store.listVersions(meta.id);
+      // Two changes → two snapshots of the prior bytes.
+      expect(versions.length).toBe(2);
+      const first = await store.readVersion(meta.id, versions[1].id);
+      expect(Array.from(first)).toEqual([1]);
+    });
+
+    it('does not snapshot when bytes are unchanged', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createDocument({ leftName: 'd.docx', leftBytes: new Uint8Array([1]) });
+
+      await store.update(meta.id, 'left', { bytes: new Uint8Array([1]) });
+      expect(await store.listVersions(meta.id)).toEqual([]);
+    });
+
+    it('restores a document to a snapshot without spawning a new version', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createDocument({ leftName: 'd.docx', leftBytes: new Uint8Array([1]) });
+      await store.snapshotVersion(meta.id, { bytes: new Uint8Array([9, 9]) });
+      const versions = await store.listVersions(meta.id);
+
+      const ok = await store.restoreVersion(meta.id, versions[0].id);
+      expect(ok).toBe(true);
+      const loaded = await store.load(meta.id);
+      expect(Array.from(loaded.left.bytes)).toEqual([9, 9]);
+      // Restore must not add a version.
+      expect((await store.listVersions(meta.id)).length).toBe(1);
+    });
+
+    it('prunes snapshots beyond the cap', async () => {
+      const store = new RecordStore(tempRoot());
+      await store.init();
+      const meta = await store.createDocument({ leftName: 'd.docx', leftBytes: new Uint8Array([1]) });
+      for (let i = 0; i < 25; i += 1) {
+        await store.snapshotVersion(meta.id, { bytes: new Uint8Array([i]) });
+      }
+      const versions = await store.listVersions(meta.id);
+      expect(versions.length).toBe(20);
+    });
   });
 });

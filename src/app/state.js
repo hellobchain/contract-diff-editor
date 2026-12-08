@@ -7,6 +7,8 @@ import { msg } from '../i18nMessage.js';
 
 export function createStore(lang, options = {}) {
   const state = {
+    /** Document shell: 'compare' (dual-pane diff, current behaviour) or 'edit' (single-doc editing). */
+    mode: options.mode ?? 'compare',
     /** Where the diff comes from: 'local' (built-in engine) or 'remote' (third-party /diff endpoint). */
     diffMode: options.diffMode ?? 'local',
     /** When set, edits are written back into this record's own directory (there is no shared side store). */
@@ -40,6 +42,10 @@ export function createStore(lang, options = {}) {
     activePane: 'left',
     reviewMeta: { left: null, right: null },
     reviewIndex: { left: 0, right: 0 },
+    /** Live comment lists (`{ id, author, text, parentId, paraId, ... }[]` or null when unloaded). */
+    comments: { left: null, right: null },
+    /** App-side resolved ids per side (there is no resolved flag in the OOXML comment model). */
+    commentResolved: { left: new Set(), right: new Set() },
     dirty: { left: false, right: false },
     cardOpen: false,
   };
@@ -58,6 +64,8 @@ export function createStore(lang, options = {}) {
     diffToken: 0,
     /** Per-side monotonic token; keeps an older loadRecordBytes from overwriting a newer open. */
     loadToken: { left: 0, right: 0 },
+    /** The pane the formatting panel targets; updated on pointer-down inside a pane. */
+    fmtTarget: 'left',
   };
 
   const listeners = new Set();

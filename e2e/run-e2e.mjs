@@ -56,6 +56,20 @@ function check(name, ok, detail = '') {
   checks.push({ name, ok: Boolean(ok), detail });
 }
 
+/**
+ * Loads the newest comparison record's stored `left` side and returns its document.xml text.
+ * The per-side document store (`/api/docs/left`) was replaced by record-side persistence,
+ * so this reads the current record surface (`/api/records`).
+ */
+async function latestLeftXml() {
+  const list = await (await fetch(`${APP_URL}api/records`)).json();
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const record = await (await fetch(`${APP_URL}api/records/${list[0].id}`)).json();
+  if (!record?.left?.bytes) return null;
+  const bytes = Buffer.from(record.left.bytes, 'base64');
+  return readZipEntry(bytes, 'word/document.xml').toString('utf8');
+}
+
 function detailText(page, selector) {
   return page.evaluate((sel) => document.querySelector(sel)?.textContent ?? null, selector);
 }
@@ -109,8 +123,8 @@ try {
   });
   page.on('pageerror', (error) => consoleErrors.push(String(error)));
 
-  await page.goto(APP_URL);
-  // The app now opens on the upload page: pick both files and submit to create a record,
+  await page.goto(`${APP_URL}#/upload`);
+  // The upload page: pick both files and submit to create a record,
   // which navigates to the compare view.
   const inputs = page.locator('input[type=file]');
   await inputs.first().waitFor({ state: 'visible', timeout: 30_000 });
@@ -874,13 +888,11 @@ try {
   );
 
   // The server store should now hold the edited bytes.
-  const savedDoc = await fetch(`${APP_URL}api/docs/left`);
-  const savedBytes = Buffer.from(await savedDoc.arrayBuffer());
-  const savedXml = readZipEntry(savedBytes, 'word/document.xml').toString('utf8');
+  const savedXml = await latestLeftXml();
   check(
     '服务端文档已更新为编辑后的内容',
-    savedDoc.status === 200 && savedXml.includes('恒远智能装备有限公司'),
-    `${savedDoc.status} ${savedXml.includes('恒远智能装备有限公司')}`,
+    savedXml !== null && savedXml.includes('恒远智能装备有限公司'),
+    `${savedXml === null ? 'no-record' : `len=${savedXml.length}`}`,
   );
 
   // --- autosave: edit again, wait past the debounce, server updates without clicking save ---
@@ -904,13 +916,11 @@ try {
   check('再次编辑左侧文档文本', editedAgain);
   // Wait past the 2s autosave debounce.
   await page.waitForTimeout(2600);
-  const autosavedDoc = await fetch(`${APP_URL}api/docs/left`);
-  const autosavedBytes = Buffer.from(await autosavedDoc.arrayBuffer());
-  const autosavedXml = readZipEntry(autosavedBytes, 'word/document.xml').toString('utf8');
+  const autosavedXml = await latestLeftXml();
   check(
     '自动保存后服务端文档已更新',
-    autosavedDoc.status === 200 && autosavedXml.includes('恒远智能科技有限公司'),
-    `${autosavedDoc.status} ${autosavedXml.includes('恒远智能科技有限公司')}`,
+    autosavedXml !== null && autosavedXml.includes('恒远智能科技有限公司'),
+    `${autosavedXml === null ? 'no-record' : `len=${autosavedXml.length}`}`,
   );
 
   const genDownloadPromise = page.waitForEvent('download', { timeout: 30_000 });
